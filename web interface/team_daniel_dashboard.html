@@ -12,8 +12,106 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Metal+Mania&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+      }
+    }
+  </script>
 </head>
 <body>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xcccccc);
+
+    let mixer = null;
+    let action = null;
+
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.01, 1000);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    document.body.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 3));
+
+    // Variable to store the object you want to spin
+    let spinningPart = null;
+
+    new GLTFLoader().load('./enme_laser.glb', (gltf) => {
+      const model = gltf.scene;
+      scene.add(model);
+
+      // 1. Print all object names to the Console (F12) so you can copy the exact name
+      model.traverse((child) => {
+        console.log('Object name:', child.name);
+      });
+
+      // 2. Replace 'YourObjectName' with the exact name from your Blender Outliner
+      spinningPart = model.getObjectByName('Turret');
+
+      if (gltf.animations.length > 0) {
+        console.log('Available animations:', gltf.animations.map(a => a.name));
+
+        mixer = new THREE.AnimationMixer(model); // Now works without ReferenceError
+        action = mixer.clipAction(gltf.animations[0]);
+        action.setLoop(THREE.LoopOnce);
+        action.clampWhenFinished = true;
+
+      }
+
+      document.getElementById('btnFire').addEventListener('keydown', () => {
+        console.log("ASOIDJAIOSDJ");
+        if (action) {
+          action.reset(); // Rewind to frame 0 so it can be replayed repeatedly
+          action.play();
+        }
+      });
+
+      // Center & frame
+      const box = new THREE.Box3().setFromObject(model);
+      const center = box.getCenter(new THREE.Vector3());
+      const size = box.getSize(new THREE.Vector3()).length();
+      model.position.sub(center);
+
+      camera.position.set(0, size * 0.5, size * 1.5);
+      controls.target.set(0, 0, 0);
+      controls.update();
+    });
+
+    // 3. Continuous animation loop
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const delta = clock.getDelta();
+
+      // ADD THIS LINE so the animation timeline advances each frame
+      if (mixer) mixer.update(delta);
+
+      if (spinningPart) {
+        spinningPart.rotation.y += 1 * delta;
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+
+    animate();
+  </script>
 
   <!-- <h1>Team <div style="font-family: Metal Mania; display: inline; font-size: 4rem; color: #f70c0c; animation: colorCycle 2s infinite;">DANIEL!</div></h1> -->
   <!-- <h1 stlye="margin: 0">Team: </h1> -->

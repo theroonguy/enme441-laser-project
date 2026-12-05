@@ -23,7 +23,7 @@ import wifi
 from shifter import Shifter
 from lab8 import Stepper
 
-LASER_PIN = 8           # onboard LED, active LOW -- stands in for the laser
+LASER_PIN = 10           # onboard LED, active LOW -- stands in for the laser
 
 PUBLISH_MS = 1000       # time between publish events
 

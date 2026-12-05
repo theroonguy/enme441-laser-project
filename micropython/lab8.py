@@ -26,7 +26,7 @@ class Stepper:
            0b0100, 0b1100, 0b1000, 0b1001]
 
     STEPS_PER_REV = 4096
-    STEP_FREQ = 833 # natively 833
+    STEP_FREQ = 433 # natively 833
     INVERT = False
 
     _shifter = None
@@ -353,23 +353,23 @@ async def main():
     alt.zero()
 
     # Single motor commands:
-    az.go_angle(90)
-    alt.go_angle(20)
+    az.go_angle(180)
+    alt.go_angle(180)
     await az.idle()
     await alt.idle()
 
     time.sleep(1)
 
     # Motor group:
-    az.zero()
-    alt.zero()
-    await Stepper.go_together((az, 90), (alt, 20))
+    #az.zero()
+    #alt.zero()
+    await Stepper.go_together((az, 0), (alt, 0))
     time.sleep(1)
 
     # Motor group with motor order switched
     az.zero()
     alt.zero()
-    await Stepper.go_together((alt, 180),(az, -45))
+    await Stepper.go_together((alt, 0),(az, 0))
 
 # =============================================================================
 # END NEW CODE BLOCK
