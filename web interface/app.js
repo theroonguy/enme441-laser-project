@@ -1,0 +1,357 @@
+// MQTT connection and message handling
+
+let client = null;
+
+// The ESP32 publishes every 5 seconds; use a few intervals to detect silence.
+const DEVICE_TIMEOUT_MS = 15000;
+
+let lastDeviceMsg = 0;
+let deviceOnline = false;
+let watchdogTimer = null;
+let displayedAzimuth = 0;
+let displayedAltitude = 0;
+
+const STEPS_PER_REVOLUTION = 4096;
+
+function getConfig() {
+  return {
+    broker:    document.getElementById('broker').value.trim(),
+    port:      document.getElementById('port').value.trim(),
+    username:  document.getElementById('username').value.trim(),
+    password:  document.getElementById('password').value.trim(),
+    studentId: document.getElementById('studentId').value.trim(),
+  };
+}
+
+function doConnect() {
+  const cfg = getConfig();
+  if (!cfg.broker || !cfg.username || !cfg.password || !cfg.studentId) {
+    return logSys('Please fill in all connection fields.');
+  }
+
+  const url = `wss://${cfg.broker}:${cfg.port}/mqtt`;
+
+  logSys(`Connecting to ${url}...`);
+
+  client = mqtt.connect(url, {
+    username: cfg.username,
+    password: cfg.password,
+    clientId: `web_${cfg.studentId}_${Math.random().toString(16).slice(2, 8)}`,
+    protocolVersion: 4,
+    clean: true,
+    reconnectPeriod: 5000,
+  });
+
+  client.on('connect', () => {
+    logSys('Connected to broker.');
+    setStatus(true);
+    setControls(true);
+    startWatchdog();
+
+    const topicSensor = `enme441/${cfg.studentId}/sensor`;
+    const topicStatus = `enme441/${cfg.studentId}/status`;
+
+    client.subscribe([topicSensor, topicStatus], (err) => {
+      if (err) {
+        logSys('Subscribe error: ' + err.message);
+      } else {
+        logSys(`Subscribed to ${topicSensor} and ${topicStatus}`);
+      }
+    });
+  });
+
+  client.on('message', (topic, message) => {
+    const payload = message.toString();
+    logMsg(topic, payload);
+
+    lastDeviceMsg = Date.now();
+    if (!topic.endsWith('/status')) setDevice(true);
+
+    if (topic.endsWith('/sensor')) {
+      try {
+        const data = JSON.parse(payload);
+        updateSensor('uptime', data.uptime);
+
+        let hasPositionUpdate = false;
+        if (typeof data.az === 'number' && Number.isFinite(data.az)) {
+          displayedAzimuth = data.az;
+          hasPositionUpdate = true;
+        }
+        if (typeof data.alt === 'number' && Number.isFinite(data.alt)) {
+          displayedAltitude = data.alt;
+          hasPositionUpdate = true;
+        }
+        if (hasPositionUpdate) {
+          window.setModelPosition(displayedAzimuth, displayedAltitude);
+        }
+
+        for (const [key, value] of Object.entries(data)) {
+          if (key !== 'sensor_1' && key !== 'sensor_2' && key !== 'uptime') {
+            updateSensor(key, value);
+          }
+        }
+      } catch (e) {
+        updateSensor('sensor_1', payload);
+      }
+    }
+
+    if (topic.endsWith('/status')) {
+      updateSensor('status', payload);
+      setDevice(!/offline/i.test(payload));
+    }
+  });
+
+  client.on('error', (err) => {
+    logSys('Connection error: ' + err.message);
+    setStatus(false);
+  });
+
+  client.on('close', () => {
+    logSys('Connection closed.');
+    setStatus(false);
+    setControls(false);
+    stopWatchdog();
+  });
+
+  client.on('reconnect', () => {
+    logSys('Attempting to reconnect...');
+  });
+}
+
+function doDisconnect() {
+  if (client) {
+    client.end(true);
+    client = null;
+    logSys('Disconnected.');
+    setStatus(false);
+    setControls(false);
+    stopWatchdog();
+  }
+}
+
+function sendCmd(cmd) {
+  const cfg = getConfig();
+  const topic = `enme441/${cfg.studentId}/commands`;
+  const payload = JSON.stringify({ cmd: cmd });
+  client.publish(topic, payload);
+  logSys(`Sent to ${topic}: ${payload}`);
+}
+
+function sendCmdWithArgs(cmd) {
+  const cfg = getConfig();
+  const topic = `enme441/${cfg.studentId}/commands`;
+  const payload = JSON.stringify(cmd);
+  client.publish(topic, payload);
+  logSys(`Sent to ${topic}: ${payload}`);
+}
+
+function handleAzimuthJog(degrees) {
+  applyPositionCommand(
+    { cmd: 'JOG', axis: 'az', deg: degrees },
+    () => { displayedAzimuth = normalizeAngle(displayedAzimuth + degrees); },
+  );
+}
+
+function handleAltitudeJog(degrees) {
+  applyPositionCommand(
+    { cmd: 'JOG', axis: 'alt', deg: degrees },
+    () => { displayedAltitude = normalizeAngle(displayedAltitude + degrees); },
+  );
+}
+
+function handleFineAzimuthJog(steps) {
+  const degrees = steps * 360 / STEPS_PER_REVOLUTION;
+  applyPositionCommand(
+    { cmd: 'STEP', axis: 'az', steps },
+    () => { displayedAzimuth = normalizeAngle(displayedAzimuth + degrees); },
+  );
+}
+
+function handleGoto() {
+  const azimuthInput = document.getElementById('azimuth').value.trim();
+  const altitudeInput = document.getElementById('altitude').value.trim();
+  const azimuth = Number(azimuthInput);
+  const altitude = Number(altitudeInput);
+  if (!azimuthInput || !altitudeInput || !Number.isFinite(azimuth) || !Number.isFinite(altitude)) {
+    logSys('Please enter valid azimuth and altitude values.');
+    return;
+  }
+
+  applyPositionCommand(
+    { cmd: 'GOTO', az: azimuth, alt: altitude },
+    () => {
+      displayedAzimuth = normalizeAngle(azimuth);
+      displayedAltitude = normalizeAngle(altitude);
+    },
+  );
+}
+
+function handleZero() {
+  applyPositionCommand(
+    { cmd: 'ZERO' },
+    () => {
+      displayedAzimuth = 0;
+      displayedAltitude = 0;
+    },
+  );
+}
+
+function applyPositionCommand(command, updateLocalPosition) {
+  if (deviceOnline) {
+    sendCmdWithArgs(command);
+    return;
+  }
+
+  updateLocalPosition();
+  window.setModelPosition(displayedAzimuth, displayedAltitude);
+}
+
+function normalizeAngle(degrees) {
+  return ((degrees % 360) + 360) % 360;
+}
+
+function sendCustom() {
+  const cfg = getConfig();
+  const input = document.getElementById('customCmd').value.trim();
+  if (!input) return;
+  const topic = `enme441/${cfg.studentId}/commands`;
+  client.publish(topic, input);
+  logSys(`Sent to ${topic}: ${input}`);
+  document.getElementById('customCmd').value = '';
+}
+
+function setStatus(online) {
+  const badge = document.getElementById('statusBadge');
+  const text = document.getElementById('statusText');
+  badge.className = online ? 'status online' : 'status offline';
+  text.textContent = online ? 'Connected' : 'Disconnected';
+  document.getElementById('btnConnect').disabled = online;
+  document.getElementById('btnDisconnect').disabled = !online;
+}
+
+function setDevice(online) {
+  const badge = document.getElementById('deviceBadge');
+  if (online === deviceOnline && badge.className !== 'status unknown') return;
+  deviceOnline = online;
+  badge.className = online ? 'status online' : 'status offline';
+  document.getElementById('deviceText').textContent = online ? 'Online' : 'Offline';
+  if (!online) logSys('ESP32 is offline.');
+}
+
+function setDeviceUnknown() {
+  deviceOnline = false;
+  document.getElementById('deviceBadge').className = 'status unknown';
+  document.getElementById('deviceText').textContent = 'Unknown';
+}
+
+function startWatchdog() {
+  stopWatchdog();
+  lastDeviceMsg = Date.now();
+  watchdogTimer = setInterval(() => {
+    if (deviceOnline && Date.now() - lastDeviceMsg > DEVICE_TIMEOUT_MS) {
+      setDevice(false);
+      updateSensor('status', `no data for ${Math.round(DEVICE_TIMEOUT_MS / 1000)}s`);
+    }
+  }, 1000);
+}
+
+function stopWatchdog() {
+  if (watchdogTimer) clearInterval(watchdogTimer);
+  watchdogTimer = null;
+  setDeviceUnknown();
+}
+
+function setControls(enabled) {
+  document.getElementById('btnLedOn').disabled = !enabled;
+  document.getElementById('btnLedOff').disabled = !enabled;
+  document.getElementById('btnSendCustom').disabled = !enabled;
+}
+
+function updateSensor(key, value) {
+  let el = document.getElementById(`val-${key}`);
+  if (!el) {
+    const grid = document.getElementById('sensorGrid');
+    const card = document.createElement('div');
+    card.className = 'sensor-card';
+    card.innerHTML = `
+      <div class="sensor-label">${key}</div>
+      <div class="sensor-value" id="val-${key}">—</div>
+    `;
+    grid.appendChild(card);
+    el = document.getElementById(`val-${key}`);
+  }
+  el.textContent = value;
+  el.classList.remove('no-data');
+}
+
+function logMsg(topic, payload) {
+  const log = document.getElementById('log');
+  const ts = new Date().toLocaleTimeString();
+  log.innerHTML += `<div><span class="ts">${ts}</span>  <span class="topic">${topic}</span>  ${escapeHtml(payload)}</div>`;
+  log.scrollTop = log.scrollHeight;
+}
+
+function logSys(text) {
+  const log = document.getElementById('log');
+  const ts = new Date().toLocaleTimeString();
+  log.innerHTML += `<div><span class="ts">${ts}</span>  <span class="sys">${escapeHtml(text)}</span></div>`;
+  log.scrollTop = log.scrollHeight;
+}
+
+function escapeHtml(text) {
+  const div = document.createElement('div');
+  div.textContent = text;
+  return div.innerHTML;
+}
+
+document.getElementById('customCmd').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !document.getElementById('btnSendCustom').disabled) {
+    sendCustom();
+  }
+});
+
+document.getElementById('btnFire').addEventListener('pointerdown', () => {
+  window.playFireAnimation();
+  sendCmdWithArgs({ cmd: 'FIRE', seconds: 5 });
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.code !== 'Space' || e.altKey || e.ctrlKey || e.metaKey) return;
+
+  e.preventDefault();
+  if (e.repeat) return;
+
+  const active = document.activeElement;
+  const noControlFocused =
+    active === document.body ||
+    active === document.documentElement;
+
+  if (!noControlFocused) return;
+
+  document.getElementById('btnFire').classList.add('key-active');
+  window.playFireAnimation();
+  sendCmdWithArgs({ cmd: 'FIRE', seconds: 5 });
+});
+
+document.addEventListener('keyup', (e) => {
+  if (e.code === 'Space') {
+    document.getElementById('btnFire').classList.remove('key-active');
+  }
+});
+
+window.addEventListener('blur', () => {
+  document.getElementById('btnFire').classList.remove('key-active');
+});
+
+Object.assign(window, {
+  doConnect,
+  doDisconnect,
+  sendCmd,
+  sendCmdWithArgs,
+  handleAzimuthJog,
+  handleAltitudeJog,
+  handleFineAzimuthJog,
+  handleGoto,
+  handleZero,
+  sendCustom,
+});
