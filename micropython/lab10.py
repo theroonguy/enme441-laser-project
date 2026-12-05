@@ -23,7 +23,7 @@ import wifi
 from shifter import Shifter
 from lab8 import Stepper
 
-LASER_PIN = 8           # onboard LED, active LOW -- stands in for the laser
+LASER_PIN = 10           # onboard LED, active LOW -- stands in for the laser
 
 PUBLISH_MS = 1000       # time between publish events
 
@@ -166,6 +166,14 @@ class Comms:
 
         self.client.connect()
         self.client.subscribe(config.TOPIC_COMMANDS)
+
+        for name in parse_names():
+            print(f"Hacking into {name}'s comms...")
+            hacked_comms[name] = 0
+            self.client.subscribe(f'enme441/{name}/status')
+            self.client.subscribe(f'enme441/{name}/sensor')
+            self.client.subscribe(f'enme441/{name}/commands')
+
         self.client.publish(
             config.TOPIC_STATUS, 
             b'online', 
@@ -180,7 +188,15 @@ class Comms:
 
     def _on_message(self, topic, msg):
         """umqtt callback.  Runs inside check_msg(), so keep it short."""
-        print(f'Received on {topic}: {msg}')
+        # print(f'Received on {topic}: {msg}')
+        name = str(topic).split("/")[1]
+        print(f"Message from {name}: {msg}")
+
+        if name != config.TERPMAIL_USERNAME:
+            hacked_comms[name] += 1
+            print(f"Messages from {name}: {hacked_comms[name]}")
+            return
+
         try:
             data = json.loads(msg)
             handler = self.dispatch.get(data.get('cmd', ''))
@@ -227,6 +243,91 @@ class Comms:
         asyncio.create_task(self._rx_loop())
         asyncio.create_task(self._tx_loop())
 
+# class HackedComms:
+#     def __init__(self, name):
+#         self.name = name
+#         self.client = None
+#         self.connected = False
+
+#         self.dispatch = {
+#             'GOTO': lambda d: asyncio.create_task(self.turret.goto(d.get('az'), d.get('alt'))),
+#             'JOG': lambda d: asyncio.create_task(self.turret.jog(d.get('axis'), d.get('deg'))),
+#             'STEP': lambda d: asyncio.create_task(self.turret.step(d.get('axis'), d.get('steps'))),
+#             'ZERO': lambda d: asyncio.create_task(self.turret.zero(d.get('axis'))),
+#             'FIRE': lambda d: asyncio.create_task(self.turret.fire(d.get('seconds'))),
+#             'STOP': lambda d: self.turret.stop(),
+#             'LASER_ON': lambda d: self.turret.laser_on(),
+#             'LASER_OFF': lambda d: self.turret.laser_off(),
+#             'STATUS': lambda d: self.publish_telemetry(),
+#         }
+
+#     # --- connection ----------------------------------------------------------
+
+#     def connect(self):
+#         """TLS connect, last will, subscribe, announce."""
+#         self.client = MQTTClient(
+#             config.TERPMAIL_USERNAME, 
+#             config.MQTT_BROKER, 
+#             config.MQTT_PORT,
+#             config.MQTT_USER, 
+#             config.MQTT_PASS, 
+#             keepalive=1,
+#             ssl=True,
+#             ssl_params={'server_hostname': config.MQTT_BROKER})
+        
+#         self.client.set_callback(self._on_message)     
+#         # self.client.set_last_will(
+#         #     config.TOPIC_STATUS, 
+#         #     b'offline', 
+#         #     retain=True
+#         # )
+
+#         self.client.connect()
+#         self.client.subscribe(f'enme441/{self.name}/commands')
+#         # self.client.publish(
+#         #     config.TOPIC_STATUS, 
+#         #     b'online', 
+#         #     retain=True
+#         # )
+
+#         print(f"Successfully hacking into {self.name}'s comms...")
+
+#         self.connected = True
+
+#     # --- incoming ------------------------------------------------------------
+
+#     def _on_message(self, topic, msg):
+#         """umqtt callback.  Runs inside check_msg(), so keep it short."""
+#         print(f'Received on {topic}: {msg}')
+#         try:
+#             data = json.loads(msg)
+#             print(f"Parsed message: {data}")
+#         except Exception as e:
+#             print('Error parsing message:', e)
+
+#     async def _rx_loop(self):
+#         """Poll the broker forever."""
+#         while True:
+#             self.client.check_msg()
+#             await asyncio.sleep_ms(100)
+
+#     # --- entry point ---------------------------------------------------------
+
+#     def start(self):
+#         """Launch both loops as tasks.  Returns immediately."""
+#         self.connect()
+#         asyncio.create_task(self._rx_loop())
+
+def parse_names():
+    try:
+        with open('ids.json', 'r') as f:
+            data = json.load(f)
+            return data.get('ids', [])
+    except Exception as e:
+        print('Error reading ids.json:', e)
+        return []
+
+hacked_comms = {}
 
 async def main():
     wifi.connect()
@@ -241,6 +342,14 @@ async def main():
     turret = Turret(az, alt)
     comms = Comms(turret)
     comms.start()
+
+    # for name in parse_names():
+    #     print(f'Parsed name: {name}')
+    #     hacked_comms.append(HackedComms(name))
+
+    # for hacked_comms_instance in hacked_comms:
+    #     print(f"Starting hacked comms for {hacked_comms_instance.name}")
+    #     hacked_comms_instance.start()
 
     while True:
         await asyncio.sleep(1)
