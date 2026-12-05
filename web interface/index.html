@@ -50,7 +50,7 @@
     // Variable to store the object you want to spin
     let spinningPart = null;
 
-    new GLTFLoader().load('/enme_laser.glb', (gltf) => {
+    new GLTFLoader().load('./enme_laser.glb', (gltf) => {
       const model = gltf.scene;
       scene.add(model);
 
