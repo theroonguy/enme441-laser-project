@@ -4,10 +4,11 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { SSAOPass } from 'three/addons/postprocessing/SSAOPass.js';
 import { OutlinePass } from 'three/addons/postprocessing/OutlinePass.js';
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x77838a);
+scene.background = new THREE.Color(0x30383b);
 
 let mixer = null;
 let action = null;
@@ -15,6 +16,8 @@ let action = null;
 const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.01, 1000);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.85;
 const pmremGenerator = new THREE.PMREMGenerator(renderer);
 scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
 
@@ -25,13 +28,18 @@ viewer.appendChild(renderer.domElement);
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
 
+const ssaoPass = new SSAOPass(scene, camera, viewer.clientWidth, viewer.clientHeight, 16);
+ssaoPass.kernelRadius = 6;
+ssaoPass.maxDistance = 0.12;
+composer.addPass(ssaoPass);
+
 const outlinePass = new OutlinePass(
   new THREE.Vector2(viewer.clientWidth, viewer.clientHeight),
   scene,
   camera,
 );
 outlinePass.edgeStrength = 4;
-outlinePass.edgeThickness = 2;
+outlinePass.edgeThickness = 1.5;
 outlinePass.edgeGlow = 0;
 outlinePass.visibleEdgeColor.set(0xe9f1f3);
 outlinePass.hiddenEdgeColor.set(0x56636a);
@@ -49,7 +57,15 @@ window.addEventListener('resize', resizeViewer);
 resizeViewer();
 
 const controls = new OrbitControls(camera, renderer.domElement);
-scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 3));
+scene.add(new THREE.HemisphereLight(0xcbd8e2, 0x393633, 0.85));
+
+const keyLight = new THREE.DirectionalLight(0xffedcf, 2.2);
+keyLight.position.set(4, 7, 5);
+scene.add(keyLight);
+
+const fillLight = new THREE.DirectionalLight(0xb7d2e0, 0.75);
+fillLight.position.set(-4, 2, -5);
+scene.add(fillLight);
 
 let turretPart = null;
 let laserPart = null;
@@ -79,27 +95,11 @@ window.playFireAnimation = playFireAnimation;
 
 import laserModelUrl from './enme_laser.glb?url';
 
-const toonGradient = new THREE.DataTexture(
-  new Uint8Array([
-    45, 45, 45, 255,
-    105, 105, 105, 255,
-    175, 175, 175, 255,
-    245, 245, 245, 255,
-  ]),
-  4,
-  1,
-  THREE.RGBAFormat,
-);
-toonGradient.magFilter = THREE.NearestFilter;
-toonGradient.minFilter = THREE.NearestFilter;
-toonGradient.generateMipmaps = false;
-toonGradient.needsUpdate = true;
-
-const partColors = {
-  Base: 0x596873,
-  Turret: 0xe29d25,
-  Laser: 0xd9534f,
-};
+const modelMaterial = new THREE.MeshStandardMaterial({
+  color: 0x7b858a,
+  roughness: 0.62,
+  metalness: 0.22,
+});
 
 new GLTFLoader().load(laserModelUrl, (gltf) => {
   const model = gltf.scene;
@@ -109,11 +109,7 @@ new GLTFLoader().load(laserModelUrl, (gltf) => {
     console.log('Object name:', child.name);
     if (!child.isMesh) return;
 
-    const partName = partColors[child.name] ? child.name : child.parent?.name;
-    child.material = new THREE.MeshToonMaterial({
-      color: partColors[partName] ?? 0x93a0a9,
-      gradientMap: toonGradient,
-    });
+    child.material = modelMaterial;
     outlinePass.selectedObjects.push(child);
   });
 
@@ -140,7 +136,11 @@ new GLTFLoader().load(laserModelUrl, (gltf) => {
   const size = box.getSize(new THREE.Vector3()).length();
   model.position.sub(center);
 
-  camera.position.set(0, size * 0.5, size * 1.5);
+  const floorGrid = new THREE.GridHelper(size * 4, 30, 0x5c686b, 0x3c474a);
+  floorGrid.position.y = box.min.y - center.y - 0.015;
+  scene.add(floorGrid);
+
+  camera.position.set(0, size * 0.35, size * 1.05);
   controls.target.set(0, 0, 0);
   controls.update();
 });

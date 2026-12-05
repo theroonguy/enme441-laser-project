@@ -44,7 +44,7 @@ function doConnect() {
 
   client.on('connect', () => {
     logSys('Connected to broker.');
-    setStatus(true);
+    setStatus(true, cfg.studentId);
     setControls(true);
     startWatchdog();
 
@@ -220,11 +220,14 @@ function sendCustom() {
   document.getElementById('customCmd').value = '';
 }
 
-function setStatus(online) {
+function setStatus(online, studentId = '') {
   const badge = document.getElementById('statusBadge');
   const text = document.getElementById('statusText');
+  const loggedInAs = document.getElementById('loggedInAs');
   badge.className = online ? 'status online' : 'status offline';
   text.textContent = online ? 'Connected' : 'Disconnected';
+  loggedInAs.hidden = !online;
+  loggedInAs.textContent = online ? `Logged in as ${studentId}` : '';
   document.getElementById('btnConnect').disabled = online;
   document.getElementById('btnDisconnect').disabled = !online;
 }
@@ -262,8 +265,6 @@ function stopWatchdog() {
 }
 
 function setControls(enabled) {
-  document.getElementById('btnLedOn').disabled = !enabled;
-  document.getElementById('btnLedOff').disabled = !enabled;
   document.getElementById('btnSendCustom').disabled = !enabled;
 }
 

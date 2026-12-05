@@ -24,7 +24,6 @@
   <script type="module" src="viewer.js"></script>
 </head>
 <body>
-
   <header class="dashboard-header">
     <img src="daniel.png" alt="Daniel">
     <div>
@@ -33,147 +32,127 @@
     </div>
   </header>
 
-  <main>
-    <section class="dashboard-stage" aria-label="Laser aiming controls">
-      <div class="stage-rail stage-rail-horizontal">
+  <details class="connection-panel" id="connectionPanel">
+    <summary class="connection-summary">
+      <span class="connection-title">Broker connection</span>
+      <span class="status-row">
+        <span class="status offline" id="statusBadge">
+          <span class="status-dot"></span>
+          <span class="status-label">Broker</span>
+          <span id="statusText">Disconnected</span>
+        </span>
+        <span class="status unknown" id="deviceBadge">
+          <span class="status-dot"></span>
+          <span class="status-label">ESP32</span>
+          <span id="deviceText">Unknown</span>
+        </span>
+        <span class="logged-in-as" id="loggedInAs" hidden></span>
+      </span>
+    </summary>
+    <div class="connection-content">
+      <div class="config-grid">
+        <div>
+          <label for="broker">Broker URL</label>
+          <input id="broker" type="text" placeholder="abc123.s1.eu.hivemq.cloud" value="69702dc0158e4b3ea7e406ed4c78ae13.s1.eu.hivemq.cloud">
+        </div>
+        <div>
+          <label for="port">WebSocket Port</label>
+          <input id="port" type="text" value="8884">
+        </div>
+      </div>
+      <div class="config-grid three-col connection-credentials">
+        <div>
+          <label for="username">Username</label>
+          <input id="username" type="text" placeholder="course-student" value="enme441">
+        </div>
+        <div>
+          <label for="password">Password</label>
+          <input id="password" type="password" placeholder="password" value="enme441iot">
+        </div>
+        <div>
+          <label for="studentId">Terpmail Username</label>
+          <input id="studentId" type="text" placeholder="">
+        </div>
+      </div>
+      <div class="btn-row">
+        <button class="btn-connect" id="btnConnect" onclick="doConnect()">Connect</button>
+        <button class="btn-disconnect" id="btnDisconnect" onclick="doDisconnect()" disabled>Disconnect</button>
+      </div>
+    </div>
+  </details>
+
+  <main class="dashboard-grid">
+    <aside class="control-rail" aria-label="Laser controls">
+      <section class="control-card">
         <h2>Azimuth</h2>
         <div class="stage-buttons">
           <button class="btn-cmd btn-send stage-control" onclick="handleAzimuthJog(-1)" id="btnJogLeft" aria-label="Turn left">←</button>
           <button class="btn-cmd btn-send stage-control" onclick="handleAzimuthJog(1)" id="btnJogRight" aria-label="Turn right">→</button>
         </div>
-      </div>
-
-      <div class="laser-viewport" id="laserViewport" aria-label="Interactive 3D laser model"></div>
-
-      <div class="stage-rail stage-rail-vertical">
+      </section>
+      <section class="control-card">
         <h2>Altitude</h2>
         <div class="stage-buttons">
           <button class="btn-cmd btn-send stage-control" onclick="handleAltitudeJog(1)" id="btnJogUp" aria-label="Aim up">↑</button>
           <button class="btn-cmd btn-send stage-control" onclick="handleAltitudeJog(-1)" id="btnJogDown" aria-label="Aim down">↓</button>
         </div>
-      </div>
-    </section>
-
-    <section class="dashboard-actions" aria-label="Laser firing controls">
-      <button class="btn-cmd btn-send fire" id="btnFire">FIRE</button>
-      <button class="btn-cmd btn-send btn-stop" onclick="sendCmd('STOP')" id="btnStop">STOP</button>
-    </section>
-  </main>
-
-  <!-- ─── Connection settings ─── -->
-  <div class="panel">
-    <h2>Broker connection</h2>
-    <div class="config-grid">
-      <div>
-        <label for="broker">Broker URL</label>
-        <input id="broker" type="text" placeholder="abc123.s1.eu.hivemq.cloud" value="69702dc0158e4b3ea7e406ed4c78ae13.s1.eu.hivemq.cloud">
-      </div>
-      <div>
-        <label for="port">WebSocket Port</label>
-        <input id="port" type="text" value="8884">
-      </div>
-    </div>
-
-    <div class="config-grid three-col" style="margin-top: 0.75rem;">
-      <div>
-        <label for="username">Username</label>
-        <input id="username" type="text" placeholder="course-student" value="enme441">
-      </div>
-      <div>
-        <label for="password">Password</label>
-        <input id="password" type="password" placeholder="password" value="enme441iot">
-      </div>
-      <div>
-        <label for="studentId">Terpmail Username</label>
-        <input id="studentId" type="text" placeholder="">
-      </div>
-    </div>
-
-    <div class="btn-row">
-      <button class="btn-connect" id="btnConnect" onclick="doConnect()">Connect</button>
-      <button class="btn-disconnect" id="btnDisconnect" onclick="doDisconnect()" disabled>Disconnect</button>
-    </div>
-
-    <div class="status-row">
-      <div class="status offline" id="statusBadge">
-        <span class="status-dot"></span>
-        <span class="status-label">Broker</span>
-        <span id="statusText">Disconnected</span>
-      </div>
-      <div class="status unknown" id="deviceBadge">
-        <span class="status-dot"></span>
-        <span class="status-label">ESP32</span>
-        <span id="deviceText">Unknown</span>
-      </div>
-    </div>
-  </div>
-
-  <div class="panel">
-    <h2>Fine jog and custom positioning</h2>
-    <div class="config-grid three-col" style="max-width: 400px; margin-bottom: 1rem; margin-inline: auto">
-        <div>
+      </section>
+      <section class="control-card positioning-card">
+        <h2>Position</h2>
+        <div class="position-inputs">
+          <div>
             <label for="azimuth">Azimuth</label>
             <input id="azimuth" type="text" placeholder="0.0" value="0.0">
-        </div>
-        <div>
+          </div>
+          <div>
             <label for="altitude">Altitude</label>
             <input id="altitude" type="text" placeholder="0.0" value="0.0">
+          </div>
+          <button class="btn-cmd btn-send btn-goto" onclick="handleGoto()" id="btnGoto">GO</button>
         </div>
-        <div>
-            <button class="btn-cmd btn-send" style="background-color: #4CAF50; margin-top: 1.25rem; border: 2px solid #45a049;" onclick="handleGoto()" id="btnGoto">GO</button>
+        <div class="fine-controls">
+          <button class="btn-cmd btn-send" onclick="handleFineAzimuthJog(-20)" id="btnJogFineLeft" aria-label="Fine move left">←</button>
+          <button class="btn-cmd btn-send" onclick="handleFineAzimuthJog(20)" id="btnJogFineRight" aria-label="Fine move right">→</button>
+          <button class="btn-cmd btn-send jog-zero" onclick="handleZero()">ZERO</button>
         </div>
-    </div>
-    <div class="fine-controls">
-        <button class="btn-cmd btn-send jog-fine-left" style="background-color: #81bae9;" onclick="handleFineAzimuthJog(-20)" id="btnJogFineLeft" aria-label="Fine move left">←</button>
-        <button class="btn-cmd btn-send jog-fine-right" style="background-color: #81bae9;" onclick="handleFineAzimuthJog(20)" id="btnJogFineRight" aria-label="Fine move right">→</button>
-        <button class="btn-cmd btn-send jog-zero" style="background-color: #ff9800; font-size: 1rem; padding: 0; justify-content: center;" onclick="handleZero()">ZERO</button>
-    </div>
-  </div>
+      </section>
+      <section class="panel sensor-panel">
+        <h2>Sensor data</h2>
+        <div class="sensor-grid" id="sensorGrid">
+          <div class="sensor-card">
+            <div class="sensor-label">Uptime (ms)</div>
+            <div class="sensor-value no-data" id="val-uptime">—</div>
+          </div>
+          <div class="sensor-card">
+            <div class="sensor-label">Device status</div>
+            <div class="sensor-value no-data" id="val-status">—</div>
+          </div>
+        </div>
+      </section>
+    </aside>
 
-  <!-- ─── Sensor data ─── -->
-  <div class="panel">
-    <h2>Sensor data</h2>
-    <div class="sensor-grid" id="sensorGrid">
-      <!-- <div class="sensor-card">
-        <div class="sensor-label">sensor_1</div>
-        <div class="sensor-value no-data" id="val-sensor_1">—</div>
-      </div>
-      <div class="sensor-card">
-        <div class="sensor-label">sensor_2</div>
-        <div class="sensor-value no-data" id="val-sensor_2">—</div>
-      </div> -->
-      <div class="sensor-card">
-        <div class="sensor-label">Uptime (ms)</div>
-        <div class="sensor-value no-data" id="val-uptime">—</div>
-      </div>
-      <div class="sensor-card">
-        <div class="sensor-label">Device status</div>
-        <div class="sensor-value no-data" id="val-status">—</div>
-      </div>
-    </div>
-  </div>
+    <section class="dashboard-center" aria-label="Laser aiming controls">
+      <div class="laser-viewport" id="laserViewport" aria-label="Interactive 3D laser model"></div>
+      <section class="dashboard-actions" aria-label="Laser firing controls">
+        <button class="btn-cmd btn-send fire" id="btnFire">FIRE</button>
+        <button class="btn-cmd btn-send btn-stop" onclick="sendCmd('STOP')" id="btnStop">STOP</button>
+      </section>
+    </section>
 
-  <!-- ─── Controls ─── -->
-  <div class="panel">
-    <h2>Send commands</h2>
-    <div class="control-row">
-      <button class="btn-cmd btn-on" onclick="sendCmd('LED_ON')" id="btnLedOn" disabled>LED On</button>
-      <button class="btn-cmd btn-off" onclick="sendCmd('LED_OFF')" id="btnLedOff" disabled>LED Off</button>
-      <div class="custom-cmd">
-        <input id="customCmd" type="text" placeholder='Custom JSON, e.g. {"cmd":"SET_INTERVAL","value":10}'>
-        <button class="btn-cmd btn-send" onclick="sendCustom()" id="btnSendCustom" disabled>Send</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- ─── Message log ─── -->
-  <div class="panel">
-    <h2>Message log</h2>
-    <div class="log" id="log"></div>
-    <div class="log-controls">
-      <button class="btn-clear" onclick="document.getElementById('log').innerHTML=''">Clear log</button>
-    </div>
-  </div>
+    <aside class="telemetry-rail" aria-label="Telemetry and message log">
+      <section class="panel log-panel">
+        <div class="panel-heading">
+          <h2>Message log</h2>
+          <button class="btn-clear" onclick="document.getElementById('log').innerHTML=''">Clear</button>
+        </div>
+        <div class="log" id="log"></div>
+        <div class="custom-cmd command-composer">
+          <input id="customCmd" type="text" aria-label="Command JSON" placeholder="Enter JSON command">
+          <button class="btn-cmd btn-send" onclick="sendCustom()" id="btnSendCustom" disabled>Send</button>
+        </div>
+      </section>
+    </aside>
+  </main>
 
   <script type="module" src="app.js"></script>
 </body>
