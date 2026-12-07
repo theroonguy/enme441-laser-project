@@ -4,6 +4,9 @@ let client = null;
 
 // The ESP32 publishes every 5 seconds; use a few intervals to detect silence.
 const DEVICE_TIMEOUT_MS = 15000;
+const MAX_LOG_ENTRIES = 200;
+const STUDENT_ID_COOKIE = 'terpmailUsername';
+const STUDENT_ID_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
 
 let lastDeviceMsg = 0;
 let deviceOnline = false;
@@ -23,12 +26,35 @@ function getConfig() {
   };
 }
 
+function readCookie(name) {
+  const prefix = `${encodeURIComponent(name)}=`;
+  const cookie = document.cookie
+    .split(';')
+    .map((part) => part.trim())
+    .find((part) => part.startsWith(prefix));
+  if (!cookie) return '';
+
+  try {
+    return decodeURIComponent(cookie.slice(prefix.length));
+  } catch (error) {
+    if (error instanceof URIError) return '';
+    throw error;
+  }
+}
+
+function saveStudentIdCookie(studentId) {
+  document.cookie =
+    `${encodeURIComponent(STUDENT_ID_COOKIE)}=${encodeURIComponent(studentId)}; ` +
+    `Max-Age=${STUDENT_ID_COOKIE_MAX_AGE}; Path=/; SameSite=Lax`;
+}
+
 function doConnect() {
   const cfg = getConfig();
   if (!cfg.broker || !cfg.username || !cfg.password || !cfg.studentId) {
     return logSys('Please fill in all connection fields.');
   }
 
+  saveStudentIdCookie(cfg.studentId);
   const url = `wss://${cfg.broker}:${cfg.port}/mqtt`;
 
   logSys(`Connecting to ${url}...`);
@@ -81,12 +107,19 @@ function doConnect() {
           displayedAltitude = data.alt;
           hasPositionUpdate = true;
         }
+        if (typeof data.az_enc === 'number' && Number.isFinite(data.az_enc)) {
+          updateEncoderReading('az', data.az_enc);
+        }
+        if (typeof data.alt_enc === 'number' && Number.isFinite(data.alt_enc)) {
+          updateEncoderReading('alt', data.alt_enc);
+        }
         if (hasPositionUpdate) {
           window.setModelPosition(displayedAzimuth, displayedAltitude);
         }
 
         for (const [key, value] of Object.entries(data)) {
-          if (key !== 'sensor_1' && key !== 'sensor_2' && key !== 'uptime') {
+          if (key !== 'sensor_1' && key !== 'sensor_2' && key !== 'uptime' &&
+              key !== 'az_enc' && key !== 'alt_enc') {
             updateSensor(key, value);
           }
         }
@@ -196,6 +229,30 @@ function handleZero() {
   );
 }
 
+function handleZeroAxis(axis) {
+  if (axis !== 'az' && axis !== 'alt') return;
+
+  applyPositionCommand(
+    { cmd: 'ZERO', axis },
+    () => {
+      if (axis === 'az') {
+        displayedAzimuth = 0;
+      } else {
+        displayedAltitude = 0;
+      }
+    },
+  );
+}
+
+function zeroAzOffset() {
+  logSys('Azimuth offset zeroing is disabled until the MT6701 is wired.');
+}
+
+function zeroAltOffset() {
+  if (!client) return logSys('Connect to the broker before zeroing the altitude offset.');
+  sendCmdWithArgs({ cmd: 'ZERO_ALT_OFFSET' });
+}
+
 function applyPositionCommand(command, updateLocalPosition) {
   if (deviceOnline) {
     sendCmdWithArgs(command);
@@ -238,13 +295,19 @@ function setDevice(online) {
   deviceOnline = online;
   badge.className = online ? 'status online' : 'status offline';
   document.getElementById('deviceText').textContent = online ? 'Online' : 'Offline';
-  if (!online) logSys('ESP32 is offline.');
+  if (!online) {
+    updateEncoderReading('az', null);
+    updateEncoderReading('alt', null);
+    logSys('ESP32 is offline.');
+  }
 }
 
 function setDeviceUnknown() {
   deviceOnline = false;
   document.getElementById('deviceBadge').className = 'status unknown';
   document.getElementById('deviceText').textContent = 'Unknown';
+  updateEncoderReading('az', null);
+  updateEncoderReading('alt', null);
 }
 
 function startWatchdog() {
@@ -285,17 +348,36 @@ function updateSensor(key, value) {
   el.classList.remove('no-data');
 }
 
+function updateEncoderReading(axis, value) {
+  const el = document.getElementById(`${axis}-encoder-reading`);
+  const hasReading = Number.isFinite(value);
+  el.textContent = hasReading ? `${value.toFixed(2)}°` : '—';
+  el.classList.toggle('no-data', !hasReading);
+}
+
 function logMsg(topic, payload) {
   const log = document.getElementById('log');
   const ts = new Date().toLocaleTimeString();
-  log.innerHTML += `<div><span class="ts">${ts}</span>  <span class="topic">${topic}</span>  ${escapeHtml(payload)}</div>`;
-  log.scrollTop = log.scrollHeight;
+  appendLogEntry(
+    log,
+    `<div><span class="ts">${ts}</span>  <span class="topic">${topic}</span>  ${escapeHtml(payload)}</div>`,
+  );
 }
 
 function logSys(text) {
   const log = document.getElementById('log');
   const ts = new Date().toLocaleTimeString();
-  log.innerHTML += `<div><span class="ts">${ts}</span>  <span class="sys">${escapeHtml(text)}</span></div>`;
+  appendLogEntry(
+    log,
+    `<div><span class="ts">${ts}</span>  <span class="sys">${escapeHtml(text)}</span></div>`,
+  );
+}
+
+function appendLogEntry(log, html) {
+  log.insertAdjacentHTML('beforeend', html);
+  while (log.childElementCount > MAX_LOG_ENTRIES) {
+    log.firstElementChild.remove();
+  }
   log.scrollTop = log.scrollHeight;
 }
 
@@ -354,5 +436,14 @@ Object.assign(window, {
   handleFineAzimuthJog,
   handleGoto,
   handleZero,
+  handleZeroAxis,
+  zeroAzOffset,
+  zeroAltOffset,
   sendCustom,
 });
+
+const rememberedStudentId = readCookie(STUDENT_ID_COOKIE);
+if (rememberedStudentId) {
+  document.getElementById('studentId').value = rememberedStudentId;
+  doConnect();
+}

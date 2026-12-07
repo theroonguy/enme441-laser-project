@@ -15,13 +15,43 @@ import asyncio
 import json
 import time
 
-from machine import Pin
+from machine import Pin, I2C
 from umqtt.simple import MQTTClient
 
 import config
 import wifi
 from shifter import Shifter
 from lab8 import Stepper
+
+# Magnetic Encoders
+i2c = I2C(0, scl=Pin(9), sda=Pin(8), freq=400000)
+AS5600_ADDR = 0x36
+MT6701_ADDR = 0x06
+MT6701_ENABLED = False
+
+az_offset = 0.0
+alt_offset = 0.0
+
+MQTT_KEEPALIVE_SECONDS = 30
+MQTT_PING_INTERVAL_TICKS = 100
+
+def zero_az_offset():
+    global az_offset
+    az_offset = get_az_angle()
+
+def zero_alt_offset():
+    global alt_offset
+    alt_offset = get_alt_angle()
+
+def get_az_angle():
+    data = i2c.readfrom_mem(MT6701_ADDR, 0x03, 2)
+    raw_14bit = (data[0] << 6) | (data[1] >> 2)
+    return (raw_14bit / 16384.0) * 360.0 - az_offset
+
+def get_alt_angle():
+    data = i2c.readfrom_mem(AS5600_ADDR, 0x0E, 2)
+    raw_angle = ((data[0] << 8) | data[1]) & 0x0FFF  # Mask to 12 bits
+    return (raw_angle / 4096.0) * 360.0 - alt_offset
 
 LASER_PIN = 10           # onboard LED, active LOW -- stands in for the laser
 
@@ -34,7 +64,7 @@ class Turret:
         self.az = az
         self.alt = alt
         self.laser = Pin(laser_pin, Pin.OUT)
-        self.laser.value(1)             # active LOW: start off
+        self.laser.value(0)            
 
         self.firing = False
         self.message = ''
@@ -44,10 +74,10 @@ class Turret:
     # --- laser ---------------------------------------------------------------
 
     def laser_on(self):
-        self.laser.value(0)
+        self.laser.value(1)
 
     def laser_off(self):
-        self.laser.value(1)
+        self.laser.value(0)
 
     async def fire(self, seconds):
         """Laser on for exactly `seconds`, then off."""
@@ -111,14 +141,20 @@ class Turret:
 
     def telemetry(self):
         """Return a dict describing the current state."""
-        return {
+        telemetry = {
             'az': self.az.angle,
             'alt': self.alt.angle,
+            'alt_enc': get_alt_angle(),
+            'alt_offset': alt_offset,
             'laser': not self.laser.value(),
             'in_progress': self.az._lock.locked() or self.alt._lock.locked() or self.firing,
             'pending_message': self.message,
             'uptime': time.ticks_ms(),
         }
+        if MT6701_ENABLED:
+            telemetry['az_enc'] = get_az_angle()
+            telemetry['az_offset'] = az_offset
+        return telemetry
 
 
 class Comms:
@@ -136,12 +172,15 @@ class Comms:
             'JOG': lambda d: asyncio.create_task(self.turret.jog(d.get('axis'), d.get('deg'))),
             'STEP': lambda d: asyncio.create_task(self.turret.step(d.get('axis'), d.get('steps'))),
             'ZERO': lambda d: asyncio.create_task(self.turret.zero(d.get('axis'))),
+            'ZERO_ALT_OFFSET': lambda d: zero_alt_offset(),
             'FIRE': lambda d: asyncio.create_task(self.turret.fire(d.get('seconds'))),
             'STOP': lambda d: self.turret.stop(),
             'LASER_ON': lambda d: self.turret.laser_on(),
             'LASER_OFF': lambda d: self.turret.laser_off(),
             'STATUS': lambda d: self.publish_telemetry(),
         }
+        if MT6701_ENABLED:
+            self.dispatch['ZERO_AZ_OFFSET'] = lambda d: zero_az_offset()
 
     # --- connection ----------------------------------------------------------
 
@@ -153,7 +192,7 @@ class Comms:
             config.MQTT_PORT,
             config.MQTT_USER, 
             config.MQTT_PASS, 
-            keepalive=1,
+            keepalive=MQTT_KEEPALIVE_SECONDS,
             ssl=True,
             ssl_params={'server_hostname': config.MQTT_BROKER})
         
@@ -167,12 +206,7 @@ class Comms:
         self.client.connect()
         self.client.subscribe(config.TOPIC_COMMANDS)
 
-        for name in parse_names():
-            print(f"Hacking into {name}'s comms...")
-            hacked_comms[name] = 0
-            self.client.subscribe(f'enme441/{name}/status')
-            self.client.subscribe(f'enme441/{name}/sensor')
-            self.client.subscribe(f'enme441/{name}/commands')
+        # asyncio.create_task(self.connect_to_others())
 
         self.client.publish(
             config.TOPIC_STATUS, 
@@ -183,6 +217,12 @@ class Comms:
         print(f'Connected to MQTT broker, subscribed to {config.TOPIC_COMMANDS}')
 
         self.connected = True
+
+    async def connect_to_others(self):
+        for name in parse_names():
+                print(f"Hacking into {name}'s comms...")
+                hacked_comms[name] = 0
+                self.client.subscribe(f'enme441/{name}/commands')
 
     # --- incoming ------------------------------------------------------------
 
@@ -211,9 +251,30 @@ class Comms:
             print('Error parsing message:', e)
 
     async def _rx_loop(self):
-        """Poll the broker forever."""
+        """Poll the broker forever with auto-reconnect and keepalive."""
+        ticks_since_ping = 0
         while True:
-            self.client.check_msg()
+            try:
+                if not self.connected:
+                    self.connect()
+                    ticks_since_ping = 0
+
+                self.client.check_msg()
+                ticks_since_ping += 1
+
+                # The receive loop sleeps 100 ms; ping every 10 seconds.
+                if ticks_since_ping >= MQTT_PING_INTERVAL_TICKS:
+                    self.client.ping()
+                    ticks_since_ping = 0
+
+            except OSError as e:
+                print(f"MQTT connection lost ({e}), reconnecting...")
+                self.connected = False
+                try:
+                    self.client.disconnect()
+                except Exception:
+                    pass
+
             await asyncio.sleep_ms(100)
 
     # --- outgoing ------------------------------------------------------------
@@ -243,81 +304,6 @@ class Comms:
         asyncio.create_task(self._rx_loop())
         asyncio.create_task(self._tx_loop())
 
-# class HackedComms:
-#     def __init__(self, name):
-#         self.name = name
-#         self.client = None
-#         self.connected = False
-
-#         self.dispatch = {
-#             'GOTO': lambda d: asyncio.create_task(self.turret.goto(d.get('az'), d.get('alt'))),
-#             'JOG': lambda d: asyncio.create_task(self.turret.jog(d.get('axis'), d.get('deg'))),
-#             'STEP': lambda d: asyncio.create_task(self.turret.step(d.get('axis'), d.get('steps'))),
-#             'ZERO': lambda d: asyncio.create_task(self.turret.zero(d.get('axis'))),
-#             'FIRE': lambda d: asyncio.create_task(self.turret.fire(d.get('seconds'))),
-#             'STOP': lambda d: self.turret.stop(),
-#             'LASER_ON': lambda d: self.turret.laser_on(),
-#             'LASER_OFF': lambda d: self.turret.laser_off(),
-#             'STATUS': lambda d: self.publish_telemetry(),
-#         }
-
-#     # --- connection ----------------------------------------------------------
-
-#     def connect(self):
-#         """TLS connect, last will, subscribe, announce."""
-#         self.client = MQTTClient(
-#             config.TERPMAIL_USERNAME, 
-#             config.MQTT_BROKER, 
-#             config.MQTT_PORT,
-#             config.MQTT_USER, 
-#             config.MQTT_PASS, 
-#             keepalive=1,
-#             ssl=True,
-#             ssl_params={'server_hostname': config.MQTT_BROKER})
-        
-#         self.client.set_callback(self._on_message)     
-#         # self.client.set_last_will(
-#         #     config.TOPIC_STATUS, 
-#         #     b'offline', 
-#         #     retain=True
-#         # )
-
-#         self.client.connect()
-#         self.client.subscribe(f'enme441/{self.name}/commands')
-#         # self.client.publish(
-#         #     config.TOPIC_STATUS, 
-#         #     b'online', 
-#         #     retain=True
-#         # )
-
-#         print(f"Successfully hacking into {self.name}'s comms...")
-
-#         self.connected = True
-
-#     # --- incoming ------------------------------------------------------------
-
-#     def _on_message(self, topic, msg):
-#         """umqtt callback.  Runs inside check_msg(), so keep it short."""
-#         print(f'Received on {topic}: {msg}')
-#         try:
-#             data = json.loads(msg)
-#             print(f"Parsed message: {data}")
-#         except Exception as e:
-#             print('Error parsing message:', e)
-
-#     async def _rx_loop(self):
-#         """Poll the broker forever."""
-#         while True:
-#             self.client.check_msg()
-#             await asyncio.sleep_ms(100)
-
-#     # --- entry point ---------------------------------------------------------
-
-#     def start(self):
-#         """Launch both loops as tasks.  Returns immediately."""
-#         self.connect()
-#         asyncio.create_task(self._rx_loop())
-
 def parse_names():
     try:
         with open('ids.json', 'r') as f:
@@ -342,14 +328,6 @@ async def main():
     turret = Turret(az, alt)
     comms = Comms(turret)
     comms.start()
-
-    # for name in parse_names():
-    #     print(f'Parsed name: {name}')
-    #     hacked_comms.append(HackedComms(name))
-
-    # for hacked_comms_instance in hacked_comms:
-    #     print(f"Starting hacked comms for {hacked_comms_instance.name}")
-    #     hacked_comms_instance.start()
 
     while True:
         await asyncio.sleep(1)

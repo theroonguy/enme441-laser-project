@@ -71,18 +71,39 @@ let turretPart = null;
 let laserPart = null;
 let modelAzimuth = 0;
 let modelAltitude = 0;
+const rotationDamping = 8;
 
 window.setModelPosition = (azimuth, altitude) => {
   if (!Number.isFinite(azimuth) || !Number.isFinite(altitude)) return;
   modelAzimuth = azimuth;
   modelAltitude = altitude;
-  if (turretPart) {
-    turretPart.rotation.y = THREE.MathUtils.degToRad(modelAzimuth);
-  }
-  if (laserPart) {
-    laserPart.rotation.x = -THREE.MathUtils.degToRad(modelAltitude);
-  }
 };
+
+function updateModelPosition(delta) {
+  if (turretPart) {
+    const currentAzimuth = turretPart.rotation.y;
+    const targetAzimuth = THREE.MathUtils.degToRad(modelAzimuth);
+    const azimuthDifference = THREE.MathUtils.euclideanModulo(
+      targetAzimuth - currentAzimuth + Math.PI,
+      Math.PI * 2,
+    ) - Math.PI;
+    turretPart.rotation.y = THREE.MathUtils.damp(
+      currentAzimuth,
+      currentAzimuth + azimuthDifference,
+      rotationDamping,
+      delta,
+    );
+  }
+
+  if (laserPart) {
+    laserPart.rotation.x = THREE.MathUtils.damp(
+      laserPart.rotation.x,
+      -THREE.MathUtils.degToRad(modelAltitude),
+      rotationDamping,
+      delta,
+    );
+  }
+}
 
 function playFireAnimation() {
   if (!action) return false;
@@ -140,7 +161,9 @@ new GLTFLoader().load(laserModelUrl, (gltf) => {
   floorGrid.position.y = box.min.y - center.y - 0.015;
   scene.add(floorGrid);
 
-  camera.position.set(0, size * 0.35, size * 1.05);
+  const horizontalDistance = size * 1.05;
+  const orbitOffset = horizontalDistance / Math.sqrt(2);
+  camera.position.set(orbitOffset, size * 0.35, orbitOffset);
   controls.target.set(0, 0, 0);
   controls.update();
 });
@@ -152,6 +175,7 @@ function animate() {
   const delta = clock.getDelta();
 
   if (mixer) mixer.update(delta);
+  updateModelPosition(delta);
 
   controls.update();
   composer.render();

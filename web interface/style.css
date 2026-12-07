@@ -626,6 +626,33 @@ body {
     text-transform: uppercase;
 }
 
+.axis-readout {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin: 0.35rem 0 0.55rem;
+    padding: 0.3rem 0.5rem;
+    background: #1b2021;
+    border-radius: 6px;
+}
+
+.axis-readout-label {
+    color: var(--text-muted);
+    font-size: 0.65rem;
+    text-transform: uppercase;
+}
+
+.axis-readout-value {
+    color: var(--accent);
+    font-size: 1rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.axis-readout-value.no-data {
+    color: var(--text-muted);
+    font-size: 0.78rem;
+}
+
 .stage-buttons {
     flex-direction: row;
     justify-content: center;
@@ -679,6 +706,31 @@ body {
 
 .fine-controls .jog-zero {
     background: #79603d;
+}
+
+.axis-zero {
+    display: block;
+    margin: 0.45rem auto 0;
+    padding: 0.35rem 0.75rem;
+    background: #526d5b;
+}
+
+.offset-controls {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.3rem;
+    margin-top: 0.45rem;
+    color: var(--text-muted);
+    font-size: 0.65rem;
+}
+
+.offset-controls .offset-action {
+    padding: 0.15rem 0.4rem;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 0.65rem;
 }
 
 .custom-cmd input {
@@ -745,12 +797,6 @@ button.fire {
     flex: 0 0 38%;
     min-height: 0;
     overflow: auto;
-}
-
-.control-rail .sensor-panel {
-    flex: 0 0 auto;
-    max-height: 35%;
-    margin-top: auto;
 }
 
 .command-composer {
@@ -918,5 +964,59 @@ button.fire {
 
     .telemetry-rail {
         min-height: 520px;
+    }
+}
+
+@media (max-width: 1000px) {
+    .dashboard-grid {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas:
+            "controls"
+            "center"
+            "telemetry";
+    }
+
+    .control-rail {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        overflow: visible;
+    }
+
+    .telemetry-rail .sensor-panel {
+        flex: 0 0 auto;
+        max-height: 240px;
+    }
+
+    .laser-viewport {
+        height: clamp(220px, 32vh, 360px);
+        min-height: 220px;
+    }
+
+    .telemetry-rail {
+        min-height: 0;
+    }
+
+    .log-panel {
+        flex: 0 0 auto;
+    }
+
+    .log-panel .log {
+        flex: 0 1 auto;
+        max-height: 240px;
+    }
+}
+
+@media (max-width: 650px) {
+    .control-rail {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .control-rail .positioning-card {
+        grid-column: 1 / -1;
+    }
+
+    .laser-viewport {
+        height: clamp(180px, 30vh, 240px);
+        min-height: 180px;
     }
 }

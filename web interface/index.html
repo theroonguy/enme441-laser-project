@@ -71,7 +71,7 @@
         </div>
         <div>
           <label for="studentId">Terpmail Username</label>
-          <input id="studentId" type="text" placeholder="">
+          <input id="studentId" type="text" placeholder="Terpmail username">
         </div>
       </div>
       <div class="btn-row">
@@ -85,16 +85,32 @@
     <aside class="control-rail" aria-label="Laser controls">
       <section class="control-card">
         <h2>Azimuth</h2>
-        <div class="stage-buttons">
-          <button class="btn-cmd btn-send stage-control" onclick="handleAzimuthJog(-1)" id="btnJogLeft" aria-label="Turn left">←</button>
-          <button class="btn-cmd btn-send stage-control" onclick="handleAzimuthJog(1)" id="btnJogRight" aria-label="Turn right">→</button>
+        <div class="axis-readout">
+          <span class="axis-readout-label">Encoder</span>
+          <output class="axis-readout-value no-data" id="az-encoder-reading">—</output>
         </div>
+        <div class="stage-buttons">
+          <button class="btn-cmd btn-send stage-control" onclick="handleAzimuthJog(-5)" id="btnJogLeft" aria-label="Turn left">←</button>
+          <button class="btn-cmd btn-send stage-control" onclick="handleAzimuthJog(5)" id="btnJogRight" aria-label="Turn right">→</button>
+        </div>
+        <div class="fine-controls">
+          <button class="btn-cmd btn-send" onclick="handleFineAzimuthJog(-20)" id="btnJogFineLeft" aria-label="Fine move left">←</button>
+          <button class="btn-cmd btn-send" onclick="handleFineAzimuthJog(20)" id="btnJogFineRight" aria-label="Fine move right">→</button>
+        </div>
+        <button class="btn-cmd btn-send axis-zero" onclick="handleZeroAxis('az')" aria-label="Zero azimuth axis">ZERO AXIS</button>
       </section>
       <section class="control-card">
         <h2>Altitude</h2>
+        <div class="axis-readout">
+          <span class="axis-readout-label">Encoder</span>
+          <output class="axis-readout-value no-data" id="alt-encoder-reading">—</output>
+        </div>
         <div class="stage-buttons">
-          <button class="btn-cmd btn-send stage-control" onclick="handleAltitudeJog(1)" id="btnJogUp" aria-label="Aim up">↑</button>
-          <button class="btn-cmd btn-send stage-control" onclick="handleAltitudeJog(-1)" id="btnJogDown" aria-label="Aim down">↓</button>
+          <button class="btn-cmd btn-send stage-control" onclick="handleAltitudeJog(5)" id="btnJogUp" aria-label="Aim up">↑</button>
+          <button class="btn-cmd btn-send stage-control" onclick="handleAltitudeJog(-5)" id="btnJogDown" aria-label="Aim down">↓</button>
+        </div>
+        <div class="fine-controls">
+          <button class="btn-cmd btn-send axis-zero" onclick="handleZeroAxis('alt')" aria-label="Zero altitude axis">ZERO AXIS</button>
         </div>
       </section>
       <section class="control-card positioning-card">
@@ -111,22 +127,12 @@
           <button class="btn-cmd btn-send btn-goto" onclick="handleGoto()" id="btnGoto">GO</button>
         </div>
         <div class="fine-controls">
-          <button class="btn-cmd btn-send" onclick="handleFineAzimuthJog(-20)" id="btnJogFineLeft" aria-label="Fine move left">←</button>
-          <button class="btn-cmd btn-send" onclick="handleFineAzimuthJog(20)" id="btnJogFineRight" aria-label="Fine move right">→</button>
-          <button class="btn-cmd btn-send jog-zero" onclick="handleZero()">ZERO</button>
+          <button class="btn-cmd btn-send jog-zero" onclick="handleZero()">ZERO BOTH</button>
         </div>
-      </section>
-      <section class="panel sensor-panel">
-        <h2>Sensor data</h2>
-        <div class="sensor-grid" id="sensorGrid">
-          <div class="sensor-card">
-            <div class="sensor-label">Uptime (ms)</div>
-            <div class="sensor-value no-data" id="val-uptime">—</div>
-          </div>
-          <div class="sensor-card">
-            <div class="sensor-label">Device status</div>
-            <div class="sensor-value no-data" id="val-status">—</div>
-          </div>
+        <div class="offset-controls" aria-label="Encoder offset zeroing">
+          <span>Offset:</span>
+          <button class="offset-action" onclick="zeroAzOffset()" aria-label="Zero azimuth encoder offset" title="Unavailable until the MT6701 is wired" disabled>AZ</button>
+          <button class="offset-action" onclick="zeroAltOffset()" aria-label="Zero altitude encoder offset">ALT</button>
         </div>
       </section>
     </aside>
@@ -149,6 +155,19 @@
         <div class="custom-cmd command-composer">
           <input id="customCmd" type="text" aria-label="Command JSON" placeholder="Enter JSON command">
           <button class="btn-cmd btn-send" onclick="sendCustom()" id="btnSendCustom" disabled>Send</button>
+        </div>
+      </section>
+      <section class="panel sensor-panel">
+        <h2>Sensor data</h2>
+        <div class="sensor-grid" id="sensorGrid">
+          <div class="sensor-card">
+            <div class="sensor-label">Uptime (ms)</div>
+            <div class="sensor-value no-data" id="val-uptime">—</div>
+          </div>
+          <div class="sensor-card">
+            <div class="sensor-label">Device status</div>
+            <div class="sensor-value no-data" id="val-status">—</div>
+          </div>
         </div>
       </section>
     </aside>
