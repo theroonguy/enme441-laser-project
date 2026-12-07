@@ -90,12 +90,10 @@
           <output class="axis-readout-value no-data" id="az-encoder-reading">—</output>
         </div>
         <div class="stage-buttons">
+          <button class="btn-cmd btn-send fine-controls" onclick="handleFineAzimuthJog(-20)" id="btnJogFineLeft" aria-label="Fine move left">←</button>
           <button class="btn-cmd btn-send stage-control" onclick="handleAzimuthJog(-5)" id="btnJogLeft" aria-label="Turn left">←</button>
           <button class="btn-cmd btn-send stage-control" onclick="handleAzimuthJog(5)" id="btnJogRight" aria-label="Turn right">→</button>
-        </div>
-        <div class="fine-controls">
-          <button class="btn-cmd btn-send" onclick="handleFineAzimuthJog(-20)" id="btnJogFineLeft" aria-label="Fine move left">←</button>
-          <button class="btn-cmd btn-send" onclick="handleFineAzimuthJog(20)" id="btnJogFineRight" aria-label="Fine move right">→</button>
+          <button class="btn-cmd btn-send fine-controls" onclick="handleFineAzimuthJog(20)" id="btnJogFineRight" aria-label="Fine move right">→</button>
         </div>
         <button class="btn-cmd btn-send axis-zero" onclick="handleZeroAxis('az')" aria-label="Zero azimuth axis">ZERO AXIS</button>
       </section>
@@ -109,9 +107,7 @@
           <button class="btn-cmd btn-send stage-control" onclick="handleAltitudeJog(5)" id="btnJogUp" aria-label="Aim up">↑</button>
           <button class="btn-cmd btn-send stage-control" onclick="handleAltitudeJog(-5)" id="btnJogDown" aria-label="Aim down">↓</button>
         </div>
-        <div class="fine-controls">
-          <button class="btn-cmd btn-send axis-zero" onclick="handleZeroAxis('alt')" aria-label="Zero altitude axis">ZERO AXIS</button>
-        </div>
+        <button class="btn-cmd btn-send axis-zero" onclick="handleZeroAxis('alt')" aria-label="Zero altitude axis">ZERO AXIS</button>
       </section>
       <section class="control-card positioning-card">
         <h2>Position</h2>
