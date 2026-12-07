@@ -11,6 +11,7 @@ const STUDENT_ID_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
 let lastDeviceMsg = 0;
 let deviceOnline = false;
 let watchdogTimer = null;
+let laserOffTimer = null;
 let displayedAzimuth = 0;
 let displayedAltitude = 0;
 
@@ -167,6 +168,7 @@ function sendCmd(cmd) {
   const topic = `enme441/${cfg.studentId}/commands`;
   const payload = JSON.stringify({ cmd: cmd });
   client.publish(topic, payload);
+  updateLaserVisual(cmd);
   logSys(`Sent to ${topic}: ${payload}`);
 }
 
@@ -175,7 +177,39 @@ function sendCmdWithArgs(cmd) {
   const topic = `enme441/${cfg.studentId}/commands`;
   const payload = JSON.stringify(cmd);
   client.publish(topic, payload);
+  updateLaserVisual(cmd);
   logSys(`Sent to ${topic}: ${payload}`);
+}
+
+function updateLaserVisual(command) {
+  const commandName = typeof command === 'string' ? command : command?.cmd;
+  if (commandName === 'FIRE') {
+    const seconds = typeof command === 'object' && command !== null ? command.seconds : null;
+    if (typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0) {
+      setLaserVisual(true, seconds);
+    } else {
+      setLaserVisual(false);
+    }
+  } else if (commandName === 'LASER_ON') {
+    setLaserVisual(true);
+  } else if (commandName === 'LASER_OFF' || commandName === 'STOP') {
+    setLaserVisual(false);
+  }
+}
+
+function setLaserVisual(visible, durationSeconds = null) {
+  if (laserOffTimer !== null) {
+    clearTimeout(laserOffTimer);
+    laserOffTimer = null;
+  }
+
+  window.setLaserVisible(visible);
+  if (visible && durationSeconds !== null) {
+    laserOffTimer = setTimeout(() => {
+      laserOffTimer = null;
+      window.setLaserVisible(false);
+    }, durationSeconds * 1000);
+  }
 }
 
 function handleAzimuthJog(degrees) {
@@ -272,7 +306,14 @@ function sendCustom() {
   const input = document.getElementById('customCmd').value.trim();
   if (!input) return;
   const topic = `enme441/${cfg.studentId}/commands`;
+  let command = null;
+  try {
+    command = JSON.parse(input);
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+  }
   client.publish(topic, input);
+  updateLaserVisual(command);
   logSys(`Sent to ${topic}: ${input}`);
   document.getElementById('customCmd').value = '';
 }

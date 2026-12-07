@@ -69,9 +69,16 @@ scene.add(fillLight);
 
 let turretPart = null;
 let laserPart = null;
+let laserLight = null;
+let laserLightVisible = false;
 let modelAzimuth = 0;
 let modelAltitude = 0;
 const rotationDamping = 8;
+
+window.setLaserVisible = (visible) => {
+  laserLightVisible = Boolean(visible);
+  if (laserLight) laserLight.visible = laserLightVisible;
+};
 
 window.setModelPosition = (azimuth, altitude) => {
   if (!Number.isFinite(azimuth) || !Number.isFinite(altitude)) return;
@@ -105,6 +112,42 @@ function updateModelPosition(delta) {
   }
 }
 
+function centerCameraOnMeshes(meshes) {
+  camera.updateMatrixWorld(true);
+
+  const screenBounds = new THREE.Box2();
+  const vertex = new THREE.Vector3();
+  const projectedVertex = new THREE.Vector3();
+  const screenPoint = new THREE.Vector2();
+
+  for (const mesh of meshes) {
+    const positions = mesh.geometry.getAttribute('position');
+    for (let i = 0; i < positions.count; i += 1) {
+      vertex.fromBufferAttribute(positions, i).applyMatrix4(mesh.matrixWorld);
+      projectedVertex.copy(vertex).project(camera);
+      screenPoint.set(projectedVertex.x, projectedVertex.y);
+      screenBounds.expandByPoint(screenPoint);
+    }
+  }
+
+  const screenCenter = screenBounds.getCenter(new THREE.Vector2());
+  const distance = camera.position.distanceTo(controls.target);
+  const halfFovTangent = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const correction = new THREE.Vector3()
+    .addScaledVector(
+      new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0).normalize(),
+      screenCenter.x * distance * camera.aspect * halfFovTangent,
+    )
+    .addScaledVector(
+      new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1).normalize(),
+      screenCenter.y * distance * halfFovTangent,
+    );
+
+  camera.position.add(correction);
+  controls.target.add(correction);
+  controls.update();
+}
+
 function playFireAnimation() {
   if (!action) return false;
   action.reset();
@@ -126,13 +169,26 @@ new GLTFLoader().load(laserModelUrl, (gltf) => {
   const model = gltf.scene;
   scene.add(model);
 
+  laserLight = model.getObjectByName('Light');
+  if (!laserLight) {
+    console.error('The GLB model is missing its Light object.');
+  }
+
+  const laserLightMeshes = new Set();
+  laserLight?.traverse((child) => {
+    if (child.isMesh) laserLightMeshes.add(child);
+  });
+
   model.traverse((child) => {
     console.log('Object name:', child.name);
     if (!child.isMesh) return;
 
-    child.material = modelMaterial;
-    outlinePass.selectedObjects.push(child);
+    if (!laserLightMeshes.has(child)) {
+      child.material = modelMaterial;
+      outlinePass.selectedObjects.push(child);
+    }
   });
+  window.setLaserVisible(laserLightVisible);
 
   turretPart = model.getObjectByName('Turret');
   laserPart = model.getObjectByName('Laser');
@@ -152,20 +208,32 @@ new GLTFLoader().load(laserModelUrl, (gltf) => {
     });
   }
 
-  const box = new THREE.Box3().setFromObject(model);
+  const box = new THREE.Box3();
+  const framingMeshes = [];
+  model.updateMatrixWorld(true);
+  model.traverse((child) => {
+    if (child.isMesh && !laserLightMeshes.has(child)) {
+      framingMeshes.push(child);
+      box.expandByObject(child);
+    }
+  });
   const center = box.getCenter(new THREE.Vector3());
   const size = box.getSize(new THREE.Vector3()).length();
-  model.position.sub(center);
 
   const floorGrid = new THREE.GridHelper(size * 4, 30, 0x5c686b, 0x3c474a);
-  floorGrid.position.y = box.min.y - center.y - 0.015;
+  floorGrid.position.set(center.x, box.min.y - 0.015, center.z);
   scene.add(floorGrid);
 
-  const horizontalDistance = size * 1.05;
+  const horizontalDistance = size * 0.82;
   const orbitOffset = horizontalDistance / Math.sqrt(2);
-  camera.position.set(orbitOffset, size * 0.35, orbitOffset);
-  controls.target.set(0, 0, 0);
+  camera.position.set(
+    center.x + orbitOffset,
+    center.y + horizontalDistance / 3,
+    center.z + orbitOffset,
+  );
+  controls.target.copy(center);
   controls.update();
+  centerCameraOnMeshes(framingMeshes);
 });
 
 const clock = new THREE.Clock();
