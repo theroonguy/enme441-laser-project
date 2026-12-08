@@ -53,7 +53,7 @@ def get_alt_angle():
     raw_angle = ((data[0] << 8) | data[1]) & 0x0FFF  # Mask to 12 bits
     return (raw_angle / 4096.0) * 360.0 - alt_offset
 
-LASER_PIN = 10           # onboard LED, active LOW -- stands in for the laser
+LASER_PIN = 20           # onboard LED, active LOW -- stands in for the laser
 
 PUBLISH_MS = 1000       # time between publish events
 
