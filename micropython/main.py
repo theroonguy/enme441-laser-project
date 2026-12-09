@@ -27,7 +27,7 @@ from lab8 import Stepper
 i2c = I2C(0, scl=Pin(9), sda=Pin(8), freq=400000)
 AS5600_ADDR = 0x36
 MT6701_ADDR = 0x06
-MT6701_ENABLED = True
+MT6701_ENABLED = False
 
 az_offset = 0.0
 alt_offset = 0.0
@@ -101,7 +101,7 @@ class Turret:
         if axis == 'az':
             await self.az.rotate(deg)
         elif axis == 'alt':
-            await self.alt.rotate(deg)
+            await self.alt.rotate(-deg)
         
         return
 
@@ -144,7 +144,6 @@ class Turret:
         telemetry = {
             'az': self.az.angle,
             'alt': self.alt.angle,
-            'az_enc': get_az_angle(),
             'alt_enc': get_alt_angle(),
             'alt_offset': alt_offset,
             'laser': not self.laser.value(),
