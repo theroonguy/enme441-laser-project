@@ -144,6 +144,7 @@ class Turret:
         telemetry = {
             'az': self.az.angle,
             'alt': self.alt.angle,
+            'az_enc': get_az_angle(),
             'alt_enc': get_alt_angle(),
             'alt_offset': alt_offset,
             'laser': not self.laser.value(),
