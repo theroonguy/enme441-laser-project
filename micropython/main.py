@@ -27,7 +27,7 @@ from lab8 import Stepper
 i2c = I2C(0, scl=Pin(9), sda=Pin(8), freq=400000)
 AS5600_ADDR = 0x36
 MT6701_ADDR = 0x06
-MT6701_ENABLED = False
+MT6701_ENABLED = True
 
 az_offset = 0.0
 alt_offset = 0.0
