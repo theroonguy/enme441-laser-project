@@ -297,6 +297,14 @@ function applyPositionCommand(command, updateLocalPosition) {
   window.setModelPosition(displayedAzimuth, displayedAltitude);
 }
 
+function handlePointAt() {
+  const r = Number(document.getElementById('r').value);
+  const theta_e = Number(document.getElementById('theta_e').value);
+  const z = Number(document.getElementById('z').value);
+  sendCmdWithArgs({ cmd: 'POINT_AT', r, theta_e, z });
+  return;
+}
+
 function normalizeAngle(degrees) {
   return ((degrees % 360) + 360) % 360;
 }
@@ -476,6 +484,7 @@ Object.assign(window, {
   handleAltitudeJog,
   handleFineAzimuthJog,
   handleGoto,
+  handlePointAt,
   handleZero,
   handleZeroAxis,
   zeroAzOffset,

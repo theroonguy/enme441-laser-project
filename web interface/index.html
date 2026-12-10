@@ -127,6 +127,23 @@
           <button class="offset-action" onclick="zeroAltOffset()" aria-label="Zero altitude encoder offset">ALT</button>
         </div>
       </section>
+      <section class="control-card positioning-card">
+        <h2>Point At</h2>
+        <div>
+          <label for="r">R</label>
+          <input id="r" type="text" placeholder="0.0" value="0.0">
+        </div>
+        <div>
+          <label for="theta_e">Theta</label>
+          <input id="theta_e" type="text" placeholder="0.0" value="0.0">
+        </div>
+        <div>
+          <label for="z">Z</label>
+          <input id="z" type="text" placeholder="0.0" value="0.0">
+        </div>
+        <button class="btn-cmd btn-send" onclick="handlePointAt()">POINT</button>
+      </section>
+
     </aside>
 
     <section class="dashboard-center" aria-label="Laser aiming controls">

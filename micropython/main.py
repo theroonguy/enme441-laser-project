@@ -13,6 +13,7 @@
 
 import asyncio
 import json
+import math
 import time
 
 from machine import Pin, I2C
@@ -60,11 +61,12 @@ PUBLISH_MS = 1000       # time between publish events
 class Turret:
     """Two axes and a laser"""
 
-    def __init__(self, az, alt, laser_pin=LASER_PIN):
+    def __init__(self, az, alt, theta_u, laser_pin=LASER_PIN):
         self.az = az
         self.alt = alt
         self.laser = Pin(laser_pin, Pin.OUT)
-        self.laser.value(0)            
+        self.laser.value(0)
+        self.theta_u = theta_u
 
         self.firing = False
         self.message = ''
@@ -137,6 +139,17 @@ class Turret:
         Stepper.stop()
         self.release()
 
+    async def point_at(self, r, theta_e, z):
+        a = math.sqrt(
+            2*(r**2)-2*(r**2)*math.cos(theta_e-self.theta_u)
+        )
+        alpha = math.asin(
+            r*(math.sin(theta_e-self.theta_u) / a)
+        )
+        beta = math.atan(z/a)
+
+        await self.goto(math.degrees(alpha), -math.degrees(beta))
+
     # --- state ---------------------------------------------------------------
 
     def telemetry(self):
@@ -178,6 +191,7 @@ class Comms:
             'LASER_ON': lambda d: self.turret.laser_on(),
             'LASER_OFF': lambda d: self.turret.laser_off(),
             'STATUS': lambda d: self.publish_telemetry(),
+            'POINT_AT': lambda d: asyncio.create_task(self.turret.point_at(d.get('r'), d.get('theta_e'), d.get('z'))),
         }
         if MT6701_ENABLED:
             self.dispatch['ZERO_AZ_OFFSET'] = lambda d: zero_az_offset()
@@ -325,7 +339,7 @@ async def main():
     az.zero()
     alt.zero()
 
-    turret = Turret(az, alt)
+    turret = Turret(az, alt, 1.4, LASER_PIN)
     comms = Comms(turret)
     comms.start()
 
