@@ -754,13 +754,13 @@ button.fine-controls  {
     font-size: 0.72rem;
 }
 
-.calibration-buttons .calibration-laser-on {
-    background: var(--red);
-    color: white;
+.calibration-buttons .calibration-laser-toggle.is-off {
+    background: #41474a;
 }
 
-.calibration-buttons .calibration-laser-off {
-    background: #41474a;
+.calibration-buttons .calibration-laser-toggle.is-on {
+    background: var(--red);
+    color: white;
 }
 
 .custom-cmd input {

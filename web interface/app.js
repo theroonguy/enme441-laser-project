@@ -234,11 +234,22 @@ function setLaserVisual(visible, durationSeconds = null) {
     laserOffTimer = null;
   }
 
+  const laserIsOn = Boolean(visible);
   window.setLaserVisible(visible);
+  const toggle = document.getElementById('calibrationLaserToggle');
+  toggle.classList.toggle('is-on', laserIsOn);
+  toggle.classList.toggle('is-off', !laserIsOn);
+  toggle.setAttribute('aria-pressed', String(laserIsOn));
+  toggle.setAttribute(
+    'aria-label',
+    laserIsOn ? 'Turn calibration laser off' : 'Turn calibration laser on continuously',
+  );
+  toggle.textContent = laserIsOn ? 'ON' : 'OFF';
+
   if (visible && durationSeconds !== null) {
     laserOffTimer = setTimeout(() => {
       laserOffTimer = null;
-      window.setLaserVisible(false);
+      setLaserVisual(false);
     }, durationSeconds * 1000);
   }
 }
@@ -319,18 +330,13 @@ function zeroAltOffset() {
   sendCmdWithArgs({ cmd: 'ZERO_ALT_OFFSET' });
 }
 
-function calibrationLaserOn() {
+function toggleCalibrationLaser() {
   if (!client || !deviceOnline) {
     return logSys('Connect to the ESP32 before using the calibration laser controls.');
   }
-  sendCmd('LASER_ON');
-}
-
-function calibrationLaserOff() {
-  if (!client || !deviceOnline) {
-    return logSys('Connect to the ESP32 before using the calibration laser controls.');
-  }
-  sendCmd('LASER_OFF');
+  const laserIsOn = document.getElementById('calibrationLaserToggle')
+    .getAttribute('aria-pressed') === 'true';
+  sendCmd(laserIsOn ? 'LASER_OFF' : 'LASER_ON');
 }
 
 function handleCalibrationJog(axis, degrees) {
@@ -553,8 +559,7 @@ Object.assign(window, {
   handleRun,
   zeroAzOffset,
   zeroAltOffset,
-  calibrationLaserOn,
-  calibrationLaserOff,
+  toggleCalibrationLaser,
   handleCalibrationJog,
   sendCustom,
 });

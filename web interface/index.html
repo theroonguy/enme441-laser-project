@@ -127,8 +127,7 @@
         <div class="calibration-row">
           <span class="calibration-label">Laser (steady)</span>
           <div class="calibration-buttons">
-            <button class="calibration-laser-on" onclick="calibrationLaserOn()" aria-label="Turn calibration laser on continuously">ON</button>
-            <button class="calibration-laser-off" onclick="calibrationLaserOff()" aria-label="Turn calibration laser off">OFF</button>
+            <button id="calibrationLaserToggle" class="calibration-laser-toggle is-off" onclick="toggleCalibrationLaser()" aria-label="Turn calibration laser on continuously" aria-pressed="false">OFF</button>
           </div>
         </div>
         <div class="calibration-row">
