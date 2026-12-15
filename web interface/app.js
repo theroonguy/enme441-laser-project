@@ -114,6 +114,11 @@ function doConnect() {
         if (typeof data.alt_enc === 'number' && Number.isFinite(data.alt_enc)) {
           updateEncoderReading('alt', data.alt_enc);
         }
+        if (typeof data.firing === 'boolean' || typeof data.laser === 'boolean') {
+          const firing = data.firing === true || data.laser === true;
+          setLaserVisual(firing);
+          window.setFiringAnimation?.(firing);
+        }
         if (hasPositionUpdate) {
           window.setModelPosition(displayedAzimuth, displayedAltitude);
         }
@@ -262,7 +267,7 @@ function handleGoto() {
 
 function handleZero() {
   applyPositionCommand(
-    { cmd: 'ZERO' },
+    { cmd: 'GOTO', az: 0, alt: 0 },
     () => {
       displayedAzimuth = 0;
       displayedAltitude = 0;
@@ -274,7 +279,7 @@ function handleZeroAxis(axis) {
   if (axis !== 'az' && axis !== 'alt') return;
 
   applyPositionCommand(
-    { cmd: 'ZERO', axis },
+    { cmd: 'GOTO', [axis]: 0 },
     () => {
       if (axis === 'az') {
         displayedAzimuth = 0;
@@ -355,6 +360,8 @@ function setDevice(online) {
   if (!online) {
     updateEncoderReading('az', null);
     updateEncoderReading('alt', null);
+    setLaserVisual(false);
+    window.setFiringAnimation?.(false);
     logSys('ESP32 is offline.');
   }
 }
@@ -365,6 +372,8 @@ function setDeviceUnknown() {
   document.getElementById('deviceText').textContent = 'Unknown';
   updateEncoderReading('az', null);
   updateEncoderReading('alt', null);
+  setLaserVisual(false);
+  window.setFiringAnimation?.(false);
 }
 
 function startWatchdog() {

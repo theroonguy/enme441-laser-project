@@ -71,6 +71,7 @@ let turretPart = null;
 let laserPart = null;
 let laserLight = null;
 let laserLightVisible = false;
+let firingAnimationActive = false;
 let modelAzimuth = 0;
 let modelAltitude = 0;
 const rotationDamping = 8;
@@ -78,6 +79,22 @@ const rotationDamping = 8;
 window.setLaserVisible = (visible) => {
   laserLightVisible = Boolean(visible);
   if (laserLight) laserLight.visible = laserLightVisible;
+};
+
+window.setFiringAnimation = (firing) => {
+  const active = Boolean(firing);
+  if (active === firingAnimationActive) return;
+  firingAnimationActive = active;
+  if (!action) return;
+
+  if (active) {
+    action.reset();
+    action.setLoop(THREE.LoopRepeat, Infinity);
+    action.play();
+  } else {
+    action.stop();
+    action.setLoop(THREE.LoopOnce, 1);
+  }
 };
 
 window.setModelPosition = (azimuth, altitude) => {
@@ -89,7 +106,7 @@ window.setModelPosition = (azimuth, altitude) => {
 function updateModelPosition(delta) {
   if (turretPart) {
     const currentAzimuth = turretPart.rotation.y;
-    const targetAzimuth = THREE.MathUtils.degToRad(modelAzimuth);
+    const targetAzimuth = -THREE.MathUtils.degToRad(modelAzimuth);
     const azimuthDifference = THREE.MathUtils.euclideanModulo(
       targetAzimuth - currentAzimuth + Math.PI,
       Math.PI * 2,
@@ -202,6 +219,10 @@ new GLTFLoader().load(laserModelUrl, (gltf) => {
     action = mixer.clipAction(gltf.animations[0]);
     action.setLoop(THREE.LoopOnce);
     action.clampWhenFinished = true;
+    if (firingAnimationActive) {
+      action.setLoop(THREE.LoopRepeat, Infinity);
+      action.play();
+    }
     mixer.addEventListener('finished', (event) => {
       if (event.action !== action) return;
       action.stop();

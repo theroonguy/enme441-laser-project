@@ -28,12 +28,15 @@ from lab8 import Stepper
 i2c = I2C(0, scl=Pin(9), sda=Pin(8), freq=400000)
 AS5600_ADDR = 0x36
 MT6701_ADDR = 0x06
-MT6701_ENABLED = True
 
 az_adc = ADC(Pin(3)); az_adc.atten(ADC.ATTN_11DB)
 
-az_offset = 0.0
-alt_offset = 0.0
+# Raw encoder angles measured when each axis points at its calibrated zero.
+# Replace these with the readings taken when the turret is facing forward.
+AZ_ENCODER_ZERO_RAW = 170
+ALT_ENCODER_ZERO_RAW = 0.0
+az_offset = AZ_ENCODER_ZERO_RAW
+alt_offset = ALT_ENCODER_ZERO_RAW
 
 MQTT_KEEPALIVE_SECONDS = 30
 MQTT_PING_INTERVAL_TICKS = 100
@@ -50,10 +53,10 @@ def _read_az_raw():
     v = sum(az_adc.read_uv() for _ in range(16)) / 16 / 1e6
     return v / 3.3 * 360.0
     
-# Closed-loop correction only runs on an axis once its encoder has been zeroed
-# since boot, so 0 deg means the same thing to the motor and the encoder.
-az_enc_ready = False
-alt_enc_ready = False
+# The calibrated offsets make both encoder angles usable at startup. ZERO
+# commands can still reset an encoder's reference to its current position.
+az_enc_ready = True
+alt_enc_ready = True
 
 def zero_az_offset():
     global az_offset, az_enc_ready
@@ -72,7 +75,7 @@ def get_alt_angle():
     return ALT_ENC_SIGN * _wrap180(_read_alt_raw() - alt_offset)
 
 LASER_PIN = 20
-LASER_HEIGHT_CM = 7.5
+LASER_HEIGHT_CM = 4.5
 FIRE_SECONDS = 5
 FIRE_HZ = 10
 
@@ -134,12 +137,16 @@ class Turret:
         cycles = int(seconds * FIRE_HZ)
         self.firing = True
         try:
+            if self.notify:
+                self.notify()
             for _ in range(cycles):
                 self.laser_on(); await asyncio.sleep_ms(half_ms)
                 self.laser_off(); await asyncio.sleep_ms(half_ms)
         finally:
             self.laser_off()
             self.firing = False
+            if self.notify:
+                self.notify()
 
     # --- motion --------------------------------------------------------------
 
@@ -154,7 +161,7 @@ class Turret:
         """Encoder angle in the motor's frame (-180..180), or None if unusable."""
         try:
             if axis == 'az':
-                if not (MT6701_ENABLED and az_enc_ready):
+                if not (az_enc_ready):
                     return None
                 return get_az_angle()
             if not alt_enc_ready:
@@ -227,7 +234,7 @@ class Turret:
                 # Zero the encoder at the same spot, so closed-loop correction
                 # and the motor agree on where 0 deg is.
                 try:
-                    if m is self.az and MT6701_ENABLED:
+                    if m is self.az:
                         zero_az_offset()
                     elif m is self.alt:
                         zero_alt_offset()
@@ -272,16 +279,16 @@ class Turret:
         telemetry = {
             'az': self.az.angle,
             'alt': self.alt.angle,
+            'az_enc': get_az_angle(),
             'alt_enc': get_alt_angle(),
+            'az_offset': az_offset,
             'alt_offset': alt_offset,
             'laser': bool(self.laser.value()),
+            'firing': self.firing,
             'in_progress': self.az._lock.locked() or self.alt._lock.locked() or self.firing,
             'pending_message': self.message,
             'uptime': time.ticks_ms(),
         }
-        if MT6701_ENABLED:
-            telemetry['az_enc'] = get_az_angle()
-            telemetry['az_offset'] = az_offset
         return telemetry
 
 
@@ -294,7 +301,7 @@ POSITIONS_URL = 'https://mml.umd.edu/enme441/positions.json'
 MY_TEAM = '"Daniel"'        # our key in positions.json (the quotes are part of it)
 TURRET_Z_CM = LASER_HEIGHT_CM   # height to hit on other turrets (no z given)
 SHOOT_TURRETS = True
-SHOOT_GLOBES = True
+SHOOT_GLOBES = False
 AIM_SETTLE_MS = 300         # pause after aiming, before firing
 
 POSITIONS_FILE = 'positions.json'   # copy on the ESP32, used if the download fails
@@ -362,8 +369,13 @@ async def run_targets(turret):
         for i, g in enumerate(data.get('globes', [])):
             targets.append(('globe %d' % (i + 1), float(g['r']), float(g['theta']), float(g['z'])))
 
-    # Sweep from far left to far right so the turret never doubles back.
-    targets.sort(key=lambda t: _sweep_az(turret.theta_u, t[2]))
+    # Turrets first, swept left to right; then globes, swept back right to
+    # left, so the turret never doubles back within either pass.
+    def order(t):
+        az = _sweep_az(turret.theta_u, t[2])
+        is_globe = t[0].startswith('globe ')
+        return (1, -az) if is_globe else (0, az)
+    targets.sort(key=order)
 
     try:
         for n, (label, r, theta, z) in enumerate(targets, 1):
@@ -397,7 +409,8 @@ class Comms:
             'JOG': lambda d: self.turret.spawn(self.turret.jog(d.get('axis'), d.get('deg'))),
             'STEP': lambda d: self.turret.spawn(self.turret.step(d.get('axis'), d.get('steps'))),
             'ZERO': lambda d: self.turret.spawn(self.turret.zero(d.get('axis'))),
-            'ZERO_ALT_OFFSET': lambda d: zero_alt_offset(),
+            'ZERO_AZ_OFFSET': lambda d: self.turret.spawn(self.turret.zero('az')),
+            'ZERO_ALT_OFFSET': lambda d: self.turret.spawn(self.turret.zero('alt')),
             'FIRE': lambda d: self.turret.spawn(self.turret.fire(d.get('seconds'))),
             'STOP': lambda d: self.turret.stop(),
             'LASER_ON': lambda d: self.turret.laser_on(),
@@ -406,8 +419,6 @@ class Comms:
             'RUN': lambda d: self.turret.spawn(run_targets(self.turret)),
             'POINT_AT': lambda d: self.turret.spawn(self.turret.point_at(d.get('r'), d.get('theta_e'), d.get('z'))),
         }
-        if MT6701_ENABLED:
-            self.dispatch['ZERO_AZ_OFFSET'] = lambda d: zero_az_offset()
 
     # --- connection ----------------------------------------------------------
 
@@ -542,8 +553,6 @@ def parse_names():
 hacked_comms = {}
 
 async def main():
-    wifi.connect()
-
     Stepper.reset()
     s = Shifter(data=5, latch=6, clock=7)
     az = Stepper(s, reverse=True)   # bits 0-3; reversed so +az turns RIGHT
@@ -552,6 +561,10 @@ async def main():
     alt.zero()
 
     turret = Turret(az, alt, 1.4, LASER_PIN)
+    turret.goto(0, 0)
+
+    wifi.connect()
+
     comms = Comms(turret)
     comms.start()
 
