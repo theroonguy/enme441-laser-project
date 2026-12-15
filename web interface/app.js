@@ -15,7 +15,7 @@ let laserOffTimer = null;
 let displayedAzimuth = 0;
 let displayedAltitude = 0;
 
-const STEPS_PER_REVOLUTION = 4096;
+const STEPS_PER_REVOLUTION = 2048;
 
 function getConfig() {
   return {
@@ -114,6 +114,11 @@ function doConnect() {
         if (typeof data.alt_enc === 'number' && Number.isFinite(data.alt_enc)) {
           updateEncoderReading('alt', data.alt_enc);
         }
+        if (typeof data.firing === 'boolean' || typeof data.laser === 'boolean') {
+          const firing = data.firing === true || data.laser === true;
+          setLaserVisual(firing);
+          window.setFiringAnimation?.(firing);
+        }
         if (hasPositionUpdate) {
           window.setModelPosition(displayedAzimuth, displayedAltitude);
         }
@@ -170,6 +175,13 @@ function sendCmd(cmd) {
   client.publish(topic, payload);
   updateLaserVisual(cmd);
   logSys(`Sent to ${topic}: ${payload}`);
+}
+
+// Automatic targeting run: aims at and fires on every turret and globe in
+// positions.json.  Confirms first, since it fires the laser on its own.
+function handleRun() {
+  if (!confirm('Start the automatic targeting run? The turret will aim and fire at every target. STOP cancels it.')) return;
+  sendCmd('RUN');
 }
 
 function sendCmdWithArgs(cmd) {
@@ -255,7 +267,7 @@ function handleGoto() {
 
 function handleZero() {
   applyPositionCommand(
-    { cmd: 'ZERO' },
+    { cmd: 'GOTO', az: 0, alt: 0 },
     () => {
       displayedAzimuth = 0;
       displayedAltitude = 0;
@@ -267,7 +279,7 @@ function handleZeroAxis(axis) {
   if (axis !== 'az' && axis !== 'alt') return;
 
   applyPositionCommand(
-    { cmd: 'ZERO', axis },
+    { cmd: 'GOTO', [axis]: 0 },
     () => {
       if (axis === 'az') {
         displayedAzimuth = 0;
@@ -279,7 +291,8 @@ function handleZeroAxis(axis) {
 }
 
 function zeroAzOffset() {
-  logSys('Azimuth offset zeroing is disabled until the MT6701 is wired.');
+  if (!client) return logSys('Connect to the broker before zeroing the azimuth offset.');
+  sendCmdWithArgs({ cmd: 'ZERO_AZ_OFFSET' });
 }
 
 function zeroAltOffset() {
@@ -347,6 +360,8 @@ function setDevice(online) {
   if (!online) {
     updateEncoderReading('az', null);
     updateEncoderReading('alt', null);
+    setLaserVisual(false);
+    window.setFiringAnimation?.(false);
     logSys('ESP32 is offline.');
   }
 }
@@ -357,6 +372,8 @@ function setDeviceUnknown() {
   document.getElementById('deviceText').textContent = 'Unknown';
   updateEncoderReading('az', null);
   updateEncoderReading('alt', null);
+  setLaserVisual(false);
+  window.setFiringAnimation?.(false);
 }
 
 function startWatchdog() {
@@ -443,7 +460,7 @@ document.getElementById('customCmd').addEventListener('keydown', (e) => {
 });
 
 document.getElementById('btnFire').addEventListener('pointerdown', () => {
-  window.playFireAnimation();
+  window.playFireAnimation?.();   // never block FIRE if the 3D view failed
   sendCmdWithArgs({ cmd: 'FIRE', seconds: 5 });
 });
 
@@ -461,7 +478,7 @@ document.addEventListener('keydown', (e) => {
   if (!noControlFocused) return;
 
   document.getElementById('btnFire').classList.add('key-active');
-  window.playFireAnimation();
+  window.playFireAnimation?.();   // never block FIRE if the 3D view failed
   sendCmdWithArgs({ cmd: 'FIRE', seconds: 5 });
 });
 
@@ -487,6 +504,7 @@ Object.assign(window, {
   handlePointAt,
   handleZero,
   handleZeroAxis,
+  handleRun,
   zeroAzOffset,
   zeroAltOffset,
   sendCustom,
