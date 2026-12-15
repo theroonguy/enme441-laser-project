@@ -213,7 +213,7 @@ function updateModelPosition(delta) {
   if (laserPart) {
     laserPart.rotation.x = THREE.MathUtils.damp(
       laserPart.rotation.x,
-      -THREE.MathUtils.degToRad(modelAltitude),
+      THREE.MathUtils.degToRad(modelAltitude),
       rotationDamping,
       delta,
     );
