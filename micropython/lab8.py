@@ -22,12 +22,14 @@ class Stepper:
 
     # --- Class attributes ----------------------------------------------------
 
-    SEQ = [0b0001, 0b0011, 0b0010, 0b0110,
-           0b0100, 0b1100, 0b1000, 0b1001]
+    SEQ = [0b0011, 0b0110, 0b1100, 0b1001]
+    _NSEQ = 4
 
-    STEPS_PER_REV = 4096
-    STEP_FREQ = 433 # natively 833
+    STEPS_PER_REV = 2048
+    STEP_FREQ = 200 # natively 833
     INVERT = False
+    _OFF = 0b1111 if INVERT else 0
+    HOLD_TICKS = 10
 
     _shifter = None
     _word = 0
@@ -36,17 +38,25 @@ class Stepper:
     _timer = None
     _motors = []
 
-    def __init__(self, shifter):
+    def __init__(self, shifter, reverse=False):
         self.offset = 4 * Stepper._count
         self.mask = 0b1111 << self.offset
         Stepper._count += 1
         Stepper._num_bits = ((Stepper._count * 4 + 7) // 8) * 8
         Stepper._shifter = shifter
 
+        # reverse=True steps the coil sequence backwards, so this motor turns
+        # the other way for the same positive angle.
+        self._seq = [Stepper.SEQ[-i % Stepper._NSEQ] for i in range(Stepper._NSEQ)] if reverse else Stepper.SEQ
         self._phase = 0
         self._position = 0
         self._remaining = 0
         self._dir = 1
+
+        # DSG heat management
+        self._hold = 0
+        self._release_req = False
+        self.release_when_idle = True
 
         # =====================================================================
         # Lab 8: NEW DDA STATE ATTRIBUTES -- DO NOT EDIT
@@ -111,9 +121,22 @@ class Stepper:
         """
         word = Stepper._word
 
+        # for m in Stepper._motors:
+        #     if m._remaining:
+        #         word = m._advance(word)
+
+        # DSG Updated heat management
         for m in Stepper._motors:
-            if m._remaining:
+            if m._release_req:
+                m._release_req = False
+                m._hold = 0
+                word = (word & ~m.mask) | (Stepper._OFF << m.offset)
+            elif m._remaining:
                 word = m._advance(word)
+            elif m._hold:
+                m._hold -= 1
+                if not m._hold and m.release_when_idle:
+                    word = (word & ~m.mask) | (Stepper._OFF << m.offset)
 
         # A motor that steps always changes its nibble (no two adjacent SEQ
         # entries are equal), so an unchanged word means nothing moved and the
@@ -129,7 +152,7 @@ class Stepper:
 
         Called only from _tick, and deliberately allocation-free.
         """
-        s = Stepper.SEQ[self._phase]
+        s = self._seq[self._phase]
         if Stepper.INVERT:
             s = ~s & 0b1111
         word = (word & ~self.mask) | (s << self.offset)
@@ -150,8 +173,13 @@ class Stepper:
         # END NEW CODE BLOCK
         # =====================================================================
 
-        self._phase = (self._phase + self._dir) % 8
+        self._phase = (self._phase + self._dir) % Stepper._NSEQ
+        s = self._seq[self._phase]
+        if Stepper.INVERT:
+            s = ~s & 0b1111
+        word = (word & ~self.mask) | (s << self.offset)
         self._position = (self._position + self._dir) % Stepper.STEPS_PER_REV
+        self._hold = Stepper.HOLD_TICKS
 
         self._remaining -= 1
         if not self._remaining:
@@ -170,11 +198,20 @@ class Stepper:
 
     def release(self):
         self._remaining = 0
+        if Stepper._timer is not None:
+            self._release_req = True
+            return
+        
+        self._hold = 0
 
-        off = 0b1111 if Stepper.INVERT else 0
-        Stepper._word = (Stepper._word & ~self.mask) | (off << self.offset)
+        Stepper._word = (Stepper._word & ~self.mask) | (Stepper._OFF << self.offset)
         if Stepper._shifter is not None:
             Stepper._shifter.shift(Stepper._word, Stepper._num_bits)
+
+    def abort(self):
+        self._remaining = 0
+        self.release()
+        self._done.set() 
 
     # --- Internals -----------------------------------------------------------
 

@@ -16,7 +16,7 @@ import json
 import math
 import time
 
-from machine import Pin, I2C
+from machine import Pin, I2C, ADC
 from umqtt.simple import MQTTClient
 
 import config
@@ -28,7 +28,9 @@ from lab8 import Stepper
 i2c = I2C(0, scl=Pin(9), sda=Pin(8), freq=400000)
 AS5600_ADDR = 0x36
 MT6701_ADDR = 0x06
-MT6701_ENABLED = False
+MT6701_ENABLED = True
+
+az_adc = ADC(Pin(3)); az_adc.atten(ADC.ATTN_11DB)
 
 az_offset = 0.0
 alt_offset = 0.0
@@ -36,25 +38,58 @@ alt_offset = 0.0
 MQTT_KEEPALIVE_SECONDS = 30
 MQTT_PING_INTERVAL_TICKS = 100
 
+def _wrap180(deg):
+    return ((deg + 180) % 360) - 180
+
+def _read_alt_raw():
+    data = i2c.readfrom_mem(AS5600_ADDR, 0x0E, 2)
+    raw_angle = ((((data[0] << 8) | data[1]) & 0x0FFF) / 4096.0) * 360.0
+    return raw_angle
+
+def _read_az_raw():
+    v = sum(az_adc.read_uv() for _ in range(16)) / 16 / 1e6
+    return v / 3.3 * 360.0
+    
+# Closed-loop correction only runs on an axis once its encoder has been zeroed
+# since boot, so 0 deg means the same thing to the motor and the encoder.
+az_enc_ready = False
+alt_enc_ready = False
+
 def zero_az_offset():
-    global az_offset
-    az_offset = get_az_angle()
+    global az_offset, az_enc_ready
+    az_offset = _read_az_raw()
+    az_enc_ready = True
 
 def zero_alt_offset():
-    global alt_offset
-    alt_offset = get_alt_angle()
+    global alt_offset, alt_enc_ready
+    alt_offset = _read_alt_raw()
+    alt_enc_ready = True
 
 def get_az_angle():
-    data = i2c.readfrom_mem(MT6701_ADDR, 0x03, 2)
-    raw_14bit = (data[0] << 6) | (data[1] >> 2)
-    return (raw_14bit / 16384.0) * 360.0 - az_offset
+    return AZ_ENC_SIGN * _wrap180(_read_az_raw() - az_offset)
 
 def get_alt_angle():
-    data = i2c.readfrom_mem(AS5600_ADDR, 0x0E, 2)
-    raw_angle = ((data[0] << 8) | data[1]) & 0x0FFF  # Mask to 12 bits
-    return (raw_angle / 4096.0) * 360.0 - alt_offset
+    return ALT_ENC_SIGN * _wrap180(_read_alt_raw() - alt_offset)
 
-LASER_PIN = 20           # onboard LED, active LOW -- stands in for the laser
+LASER_PIN = 20
+LASER_HEIGHT_CM = 7.5
+FIRE_SECONDS = 5
+FIRE_HZ = 10
+
+# --- Closed-loop correction (GOTO and POINT_AT) ------------------------------
+# After each move, read the encoders and step out any error, up to
+# CORRECT_TRIES times.  The *_ENC_SIGN values flip the encoder readings
+# (web page included) into the motor's direction.  CALIBRATE on the turret:
+# press ZERO, jog an axis, and watch the web page.  'az_enc' must follow 'az'
+# and 'alt_enc' must follow 'alt'; if one moves the opposite way, flip its
+# sign.  (JOG flips alt, so compare the numbers, not the button direction.)
+CLOSED_LOOP = True
+AZ_ENC_SIGN = -1       # MT6701 counts up turning left; motor +az is right
+ALT_ENC_SIGN = 1
+AZ_TOL_DEG = 0.7        # analog MT6701 reads to ~0.5-1 deg
+ALT_TOL_DEG = 0.2       # AS5600 resolves ~0.09 deg
+CORRECT_TRIES = 3
+SETTLE_MS = 100         # let the shaft settle before reading the encoder
 
 PUBLISH_MS = 1000       # time between publish events
 
@@ -70,23 +105,38 @@ class Turret:
 
         self.firing = False
         self.message = ''
-        self._task = None               # the move or shot in flight
+        self._tasks = []              # moves and shots in flight, for STOP
         self.notify = None              # set by Comms; call to push telemetry
 
     # --- laser ---------------------------------------------------------------
 
+    def spawn(self, coro):
+        self._tasks = [t for t in self._tasks if not t.done()]
+        task = asyncio.create_task(coro)
+        self._tasks.append(task)
+        return task
+
+    def _axes(self, axis):
+        if axis == 'az': return (self.az,)
+        if axis == 'alt': return (self.alt,)
+        if axis is None: return (self.az, self.alt)
+        return ()
+    
     def laser_on(self):
         self.laser.value(1)
 
     def laser_off(self):
         self.laser.value(0)
 
-    async def fire(self, seconds):
-        """Laser on for exactly `seconds`, then off."""
-        self.laser_on()
+    async def fire(self, seconds=None):
+        seconds = FIRE_SECONDS if seconds is None else float(seconds)
+        half_ms = 500 // FIRE_HZ
+        cycles = int(seconds * FIRE_HZ)
         self.firing = True
         try:
-            await asyncio.sleep(seconds)
+            for _ in range(cycles):
+                self.laser_on(); await asyncio.sleep_ms(half_ms)
+                self.laser_off(); await asyncio.sleep_ms(half_ms)
         finally:
             self.laser_off()
             self.firing = False
@@ -95,11 +145,64 @@ class Turret:
 
     async def goto(self, az=None, alt=None):
         """Absolute move.  Both axes must arrive together."""
-        await Stepper.go_together((self.az, float(az)), (self.alt, float(alt)))
-        return
+        az = self.az.angle if az is None else float(az)
+        alt = self.alt.angle if alt is None else float(alt)
+        await Stepper.go_together((self.az, az), (self.alt, alt))
+        await self._correct(az, alt)
+
+    def _enc_motor_deg(self, axis):
+        """Encoder angle in the motor's frame (-180..180), or None if unusable."""
+        try:
+            if axis == 'az':
+                if not (MT6701_ENABLED and az_enc_ready):
+                    return None
+                return get_az_angle()
+            if not alt_enc_ready:
+                return None
+            return get_alt_angle()
+        except OSError:
+            return None                 # encoder didn't answer: skip this axis
+
+    async def _correct(self, az_target, alt_target):
+        """
+        Closed loop: compare each encoder with its target and step out the
+        error.  Also resyncs each motor's step count to the encoder, so later
+        moves start from the true position.
+        """
+        if not CLOSED_LOOP:
+            return
+        axes = [[self.az, 'az', az_target, AZ_TOL_DEG, None],
+                [self.alt, 'alt', alt_target, ALT_TOL_DEG, None]]
+        for _ in range(CORRECT_TRIES):
+            await asyncio.sleep_ms(SETTLE_MS)
+            moves = []
+            for ax in axes:
+                m, name, target, tol, last_err = ax
+                if target is None:
+                    continue
+                enc = self._enc_motor_deg(name)
+                if enc is None:
+                    ax[2] = None
+                    continue
+                err = _wrap180(target - enc)
+                if last_err is not None and abs(err) > abs(last_err) + tol:
+                    print('closed loop: %s error grew (%.2f -> %.2f deg); '
+                          'check %s_ENC_SIGN' % (name, last_err, err, name.upper()))
+                    ax[2] = None        # stop correcting this axis
+                    continue
+                ax[4] = err
+                if not m._lock.locked():
+                    m._position = round(enc * Stepper.STEPS_PER_REV / 360) % Stepper.STEPS_PER_REV
+                if abs(err) > tol:
+                    moves.append((m, err))
+            if not moves:
+                return
+            await Stepper.move_together(*moves)
 
     async def jog(self, axis, deg):
         """Relative move, degrees."""
+        if deg is None: return
+        deg = float(deg)
         if axis == 'az':
             await self.az.rotate(deg)
         elif axis == 'alt':
@@ -108,25 +211,28 @@ class Turret:
         return
 
     async def step(self, axis, steps):
-        """Relative move, raw half-steps."""
-        dir = 1 if steps > 0 else -1
-
-        if axis == 'az':
-            await self.az._arm(abs(steps), dir)
-        elif axis == 'alt':
-            await self.alt._arm(abs(steps), dir)
-
+        if not steps or axis not in ('az', 'alt'):
+            return
+        steps = int(steps)
+        m = self.az if axis == 'az' else self.alt
+        async with m._lock:
+            await m._arm(abs(steps), 1 if steps > 0 else -1)
         return
 
     async def zero(self, axis=None):
-        """Current position becomes 0 deg, for one axis or both."""
-        if axis == 'az':
-            await self.az.zero()
-        elif axis == 'alt':
-            await self.alt.zero()
-        else:
-            await Stepper.go_together((self.az, 0), (self.alt, 0))
-
+        """Current position becomes 0 deg for the motor AND its encoder."""
+        for m in self._axes(axis):
+            async with m._lock:
+                m.zero()
+                # Zero the encoder at the same spot, so closed-loop correction
+                # and the motor agree on where 0 deg is.
+                try:
+                    if m is self.az and MT6701_ENABLED:
+                        zero_az_offset()
+                    elif m is self.alt:
+                        zero_alt_offset()
+                except OSError:
+                    print('zero: encoder did not answer; closed loop off for that axis')
         return
 
     def release(self):
@@ -134,19 +240,28 @@ class Turret:
         self.alt.release()
 
     def stop(self):
-        """Abort everything.  Laser off first."""
         self.laser_off()
-        Stepper.stop()
-        self.release()
+        for task in self._tasks:
+            if not task.done():
+                task.cancel()
+        self._tasks = []
+        self.az.abort()
+        self.alt.abort()
+        self.firing = False
 
     async def point_at(self, r, theta_e, z):
+        r, theta_e, z = float(r), float(theta_e), float(z)
+        d = theta_e - self.theta_u
+
         a = math.sqrt(
             2*(r**2)-2*(r**2)*math.cos(theta_e-self.theta_u)
         )
+        if a < 1.0: return # self target
+
         alpha = math.asin(
-            r*(math.sin(theta_e-self.theta_u) / a)
+            max(-1.0, min(1.0, r*(math.sin(theta_e-self.theta_u) / a)))
         )
-        beta = math.atan(z/a)
+        beta = math.atan((z - LASER_HEIGHT_CM)/a)
 
         await self.goto(math.degrees(alpha), -math.degrees(beta))
 
@@ -159,7 +274,7 @@ class Turret:
             'alt': self.alt.angle,
             'alt_enc': get_alt_angle(),
             'alt_offset': alt_offset,
-            'laser': not self.laser.value(),
+            'laser': bool(self.laser.value()),
             'in_progress': self.az._lock.locked() or self.alt._lock.locked() or self.firing,
             'pending_message': self.message,
             'uptime': time.ticks_ms(),
@@ -168,6 +283,103 @@ class Turret:
             telemetry['az_enc'] = get_az_angle()
             telemetry['az_offset'] = az_offset
         return telemetry
+
+
+# =============================================================================
+# AUTOMATIC TARGETING RUN  (self-contained; triggered by {"cmd": "RUN"})
+# Fetches the field positions, then aims at and fires on every other turret
+# and every globe, in one sweep across the field.  STOP cancels it at any time.
+# =============================================================================
+POSITIONS_URL = 'https://mml.umd.edu/enme441/positions.json'
+MY_TEAM = '"Daniel"'        # our key in positions.json (the quotes are part of it)
+TURRET_Z_CM = LASER_HEIGHT_CM   # height to hit on other turrets (no z given)
+SHOOT_TURRETS = True
+SHOOT_GLOBES = True
+AIM_SETTLE_MS = 300         # pause after aiming, before firing
+
+POSITIONS_FILE = 'positions.json'   # copy on the ESP32, used if the download fails
+
+def fetch_positions():
+    """
+    Download positions.json and keep a copy on the board.  If the download
+    fails (no internet, out of memory for a second TLS connection, no
+    requests module), fall back to the copy in POSITIONS_FILE.
+    """
+    try:
+        try:
+            import requests
+        except ImportError:
+            import urequests as requests
+        print('RUN: downloading', POSITIONS_URL)
+        r = requests.get(POSITIONS_URL)
+        try:
+            text = r.text
+        finally:
+            r.close()
+        data = json.loads(text)
+        try:
+            with open(POSITIONS_FILE, 'w') as f:
+                f.write(text)
+        except OSError:
+            pass
+        return data
+    except Exception as e:
+        print('RUN: download failed (%r); trying %s on the board' % (e, POSITIONS_FILE))
+    with open(POSITIONS_FILE) as f:
+        return json.load(f)
+
+def _sweep_az(theta_u, theta_e):
+    """Azimuth (deg) to a point on our circle; only used to order targets."""
+    d = math.degrees(theta_e - theta_u) % 360
+    return 90 - d / 2
+
+async def run_targets(turret):
+    def say(msg):
+        print('RUN:', msg)
+        turret.message = msg
+        if turret.notify:
+            turret.notify()
+
+    try:
+        data = fetch_positions()
+    except Exception as e:
+        say('no positions: download failed and no %s on the board (%s)' % (POSITIONS_FILE, e))
+        return
+
+    turrets = data.get('turrets', {})
+    me = turrets.get(MY_TEAM)
+    if me is None:
+        say('team %s not in positions.json; using theta_u=%.3f' % (MY_TEAM, turret.theta_u))
+    else:
+        turret.theta_u = float(me['theta'])
+
+    targets = []                # (label, r, theta, z)
+    if SHOOT_TURRETS:
+        for name, p in turrets.items():
+            if name != MY_TEAM:
+                targets.append((name, float(p['r']), float(p['theta']), TURRET_Z_CM))
+    if SHOOT_GLOBES:
+        for i, g in enumerate(data.get('globes', [])):
+            targets.append(('globe %d' % (i + 1), float(g['r']), float(g['theta']), float(g['z'])))
+
+    # Sweep from far left to far right so the turret never doubles back.
+    targets.sort(key=lambda t: _sweep_az(turret.theta_u, t[2]))
+
+    try:
+        for n, (label, r, theta, z) in enumerate(targets, 1):
+            say('%d/%d aiming at %s' % (n, len(targets), label))
+            await turret.point_at(r, theta, z)
+            await asyncio.sleep_ms(AIM_SETTLE_MS)
+            say('%d/%d firing at %s' % (n, len(targets), label))
+            await turret.fire()
+        say('done: %d targets' % len(targets))
+        await turret.goto(0, 0)
+    finally:
+        turret.laser_off()
+
+# =============================================================================
+# END AUTOMATIC TARGETING RUN
+# =============================================================================
 
 
 class Comms:
@@ -181,17 +393,18 @@ class Comms:
         turret.notify = self.publish_telemetry
 
         self.dispatch = {
-            'GOTO': lambda d: asyncio.create_task(self.turret.goto(d.get('az'), d.get('alt'))),
-            'JOG': lambda d: asyncio.create_task(self.turret.jog(d.get('axis'), d.get('deg'))),
-            'STEP': lambda d: asyncio.create_task(self.turret.step(d.get('axis'), d.get('steps'))),
-            'ZERO': lambda d: asyncio.create_task(self.turret.zero(d.get('axis'))),
+            'GOTO': lambda d: self.turret.spawn(self.turret.goto(d.get('az'), d.get('alt'))),
+            'JOG': lambda d: self.turret.spawn(self.turret.jog(d.get('axis'), d.get('deg'))),
+            'STEP': lambda d: self.turret.spawn(self.turret.step(d.get('axis'), d.get('steps'))),
+            'ZERO': lambda d: self.turret.spawn(self.turret.zero(d.get('axis'))),
             'ZERO_ALT_OFFSET': lambda d: zero_alt_offset(),
-            'FIRE': lambda d: asyncio.create_task(self.turret.fire(d.get('seconds'))),
+            'FIRE': lambda d: self.turret.spawn(self.turret.fire(d.get('seconds'))),
             'STOP': lambda d: self.turret.stop(),
             'LASER_ON': lambda d: self.turret.laser_on(),
             'LASER_OFF': lambda d: self.turret.laser_off(),
             'STATUS': lambda d: self.publish_telemetry(),
-            'POINT_AT': lambda d: asyncio.create_task(self.turret.point_at(d.get('r'), d.get('theta_e'), d.get('z'))),
+            'RUN': lambda d: self.turret.spawn(run_targets(self.turret)),
+            'POINT_AT': lambda d: self.turret.spawn(self.turret.point_at(d.get('r'), d.get('theta_e'), d.get('z'))),
         }
         if MT6701_ENABLED:
             self.dispatch['ZERO_AZ_OFFSET'] = lambda d: zero_az_offset()
@@ -247,7 +460,7 @@ class Comms:
         print(f"Message from {name}: {msg}")
 
         if name != config.TERPMAIL_USERNAME:
-            hacked_comms[name] += 1
+            hacked_comms[name] = hacked_comms.get(name, 0) + 1
             print(f"Messages from {name}: {hacked_comms[name]}")
             return
 
@@ -281,7 +494,7 @@ class Comms:
                     self.client.ping()
                     ticks_since_ping = 0
 
-            except OSError as e:
+            except Exception as e:
                 print(f"MQTT connection lost ({e}), reconnecting...")
                 self.connected = False
                 try:
@@ -314,7 +527,6 @@ class Comms:
 
     def start(self):
         """Launch both loops as tasks.  Returns immediately."""
-        self.connect()
         asyncio.create_task(self._rx_loop())
         asyncio.create_task(self._tx_loop())
 
@@ -334,7 +546,7 @@ async def main():
 
     Stepper.reset()
     s = Shifter(data=5, latch=6, clock=7)
-    az = Stepper(s)             # bits 0-3
+    az = Stepper(s, reverse=True)   # bits 0-3; reversed so +az turns RIGHT
     alt = Stepper(s)            # bits 4-7
     az.zero()
     alt.zero()
