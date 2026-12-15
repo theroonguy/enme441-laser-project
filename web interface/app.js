@@ -97,7 +97,26 @@ function doConnect() {
     if (topic.endsWith('/sensor')) {
       try {
         const data = JSON.parse(payload);
+        if (Array.isArray(data.targets)) {
+          if (!data.target_origin ||
+              typeof data.target_origin.r !== 'number' ||
+              typeof data.target_origin.theta !== 'number') {
+            logSys('Received an invalid target list.');
+          } else {
+            window.setTargets?.(data.targets, data.target_origin);
+            logSys(`Loaded ${data.targets.length} target markers.`);
+          }
+          return;
+        }
+
         updateSensor('uptime', data.uptime);
+        if (typeof data.run_active === 'boolean') {
+          window.setRunView?.(data.run_active);
+        }
+        if (typeof data.pending_message === 'string') {
+          const targetMatch = data.pending_message.match(/^\d+\/\d+ (?:aiming|firing) at (.+)$/);
+          window.setLaserTarget?.(targetMatch?.[1] ?? null);
+        }
 
         let hasPositionUpdate = false;
         if (typeof data.az === 'number' && Number.isFinite(data.az)) {
@@ -387,6 +406,8 @@ function setDevice(online) {
     updateEncoderReading('alt', null);
     setLaserVisual(false);
     window.setFiringAnimation?.(false);
+    window.setRunView?.(false);
+    window.setLaserTarget?.(null);
     logSys('ESP32 is offline.');
   }
 }

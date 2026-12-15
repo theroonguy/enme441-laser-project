@@ -107,9 +107,11 @@ class Turret:
         self.theta_u = theta_u
 
         self.firing = False
+        self.run_active = False
         self.message = ''
         self._tasks = []              # moves and shots in flight, for STOP
         self.notify = None              # set by Comms; call to push telemetry
+        self.publish_targets = None
 
     # --- laser ---------------------------------------------------------------
 
@@ -248,6 +250,7 @@ class Turret:
 
     def stop(self):
         self.laser_off()
+        self.run_active = False
         for task in self._tasks:
             if not task.done():
                 task.cancel()
@@ -283,6 +286,7 @@ class Turret:
             'alt_offset': alt_offset,
             'laser': bool(self.laser.value()),
             'firing': self.firing,
+            'run_active': self.run_active,
             'in_progress': self.az._lock.locked() or self.alt._lock.locked() or self.firing,
             'pending_message': self.message,
             'uptime': time.ticks_ms(),
@@ -352,56 +356,80 @@ async def run_targets(turret):
         if turret.notify:
             turret.notify()
 
+    turret.run_active = True
+    if turret.notify:
+        turret.notify()
     try:
-        data = fetch_positions()
-    except Exception as e:
-        say('no positions: download failed and no %s on the board (%s)' % (POSITIONS_FILE, e))
-        return
+        if turret.publish_targets:
+            turret.publish_targets([], 0, turret.theta_u)
 
-    turrets = data.get('turrets', {})
-    me = turrets.get(MY_TEAM)
-    if me is None:
-        say('team %s not in positions.json; using theta_u=%.3f' % (MY_TEAM, turret.theta_u))
-    else:
-        turret.theta_u = float(me['theta'])
+        try:
+            data = fetch_positions()
+        except Exception as e:
+            say('no positions: download failed and no %s on the board (%s)' % (POSITIONS_FILE, e))
+            return
 
-    targets = []                # (label, r, theta, z)
-    if SHOOT_TURRETS:
-        for name, p in turrets.items():
-            if name != MY_TEAM:
-                targets.append((name, float(p['r']), float(p['theta']), TURRET_Z_CM))
-    if SHOOT_GLOBES:
-        below_level_globes = []
-        for i, g in enumerate(data.get('globes', [])):
-            label = 'globe %d' % (i + 1)
-            r, theta, z = float(g['r']), float(g['theta']), float(g['z'])
-            if _target_elevation(r, theta, z, turret.theta_u) < 0:
-                below_level_globes.append(label)
-            else:
-                targets.append((label, r, theta, z))
-        if below_level_globes:
-            say('skipping globes below laser level: %s' % ', '.join(below_level_globes))
+        turrets = data.get('turrets', {})
+        me = turrets.get(MY_TEAM)
+        origin_r = 0
+        if me is None:
+            say('team %s not in positions.json; using theta_u=%.3f' % (MY_TEAM, turret.theta_u))
+            for position in turrets.values():
+                origin_r = float(position['r'])
+                break
+        else:
+            turret.theta_u = float(me['theta'])
+            origin_r = float(me['r'])
 
-    # Turrets stay level and sweep left to right; globes then rise by target
-    # elevation so changing range does not make their altitude order reverse.
-    def order(t):
-        if t[0].startswith('globe '):
-            elevation = _target_elevation(t[1], t[2], t[3], turret.theta_u)
-            return (1, elevation)
-        return (0, _sweep_az(turret.theta_u, t[2]))
-    targets.sort(key=order)
+        targets = []                # (label, r, theta, z, kind)
+        if SHOOT_TURRETS:
+            for name, p in turrets.items():
+                if name != MY_TEAM:
+                    targets.append((name, float(p['r']), float(p['theta']), TURRET_Z_CM, 'turret'))
+        if SHOOT_GLOBES:
+            below_level_globes = []
+            for i, g in enumerate(data.get('globes', [])):
+                label = 'globe %d' % (i + 1)
+                r, theta, z = float(g['r']), float(g['theta']), float(g['z'])
+                if _target_elevation(r, theta, z, turret.theta_u) < 0:
+                    below_level_globes.append(label)
+                else:
+                    targets.append((label, r, theta, z, 'globe'))
+            if below_level_globes:
+                say('skipping globes below laser level: %s' % ', '.join(below_level_globes))
 
-    try:
-        for n, (label, r, theta, z) in enumerate(targets, 1):
-            say('%d/%d aiming at %s' % (n, len(targets), label))
-            await turret.point_at(r, theta, z)
-            await asyncio.sleep_ms(AIM_SETTLE_MS)
-            say('%d/%d firing at %s' % (n, len(targets), label))
-            await turret.fire()
-        say('done: %d targets' % len(targets))
-        await turret.goto(0, 0)
+        # Turrets stay level and sweep left to right; globes then rise by target
+        # elevation so changing range does not make their altitude order reverse.
+        def order(t):
+            if t[4] == 'globe':
+                elevation = _target_elevation(t[1], t[2], t[3], turret.theta_u)
+                return (1, elevation)
+            return (0, _sweep_az(turret.theta_u, t[2]))
+        targets.sort(key=order)
+
+        if turret.publish_targets:
+            markers = [
+                {'label': label, 'kind': kind, 'r': r, 'theta': theta, 'z': z}
+                for label, r, theta, z, kind in targets
+            ]
+            turret.publish_targets(markers, origin_r, turret.theta_u)
+
+        try:
+            for n, (label, r, theta, z, _kind) in enumerate(targets, 1):
+                say('%d/%d aiming at %s' % (n, len(targets), label))
+                await turret.point_at(r, theta, z)
+                await asyncio.sleep_ms(AIM_SETTLE_MS)
+                say('%d/%d firing at %s' % (n, len(targets), label))
+                await turret.fire()
+            say('done: %d targets' % len(targets))
+            await turret.goto(0, 0)
+        finally:
+            turret.laser_off()
     finally:
         turret.laser_off()
+        turret.run_active = False
+        if turret.notify:
+            turret.notify()
 
 # =============================================================================
 # END AUTOMATIC TARGETING RUN
@@ -417,6 +445,7 @@ class Comms:
         self.connected = False
 
         turret.notify = self.publish_telemetry
+        turret.publish_targets = self.publish_targets
 
         self.dispatch = {
             'GOTO': lambda d: self.turret.spawn(self.turret.goto(d.get('az'), d.get('alt'))),
@@ -541,6 +570,20 @@ class Comms:
             self.client.publish(config.TOPIC_SENSOR, json.dumps(telemetry))
         except Exception as e:
             print('Error publishing telemetry:', e)
+
+    def publish_targets(self, targets, origin_r, origin_theta):
+        if not self.connected:
+            return
+
+        try:
+            payload = {
+                'targets': targets,
+                'target_origin': {'r': origin_r, 'theta': origin_theta},
+            }
+            self.client.publish(config.TOPIC_SENSOR, json.dumps(payload), retain=True)
+            print('Published %d target markers to %s' % (len(targets), config.TOPIC_SENSOR))
+        except Exception as e:
+            print('Error publishing targets:', e)
 
     async def _tx_loop(self):
         """Publish telemetry every PUBLISH_MS forever."""
