@@ -15,7 +15,7 @@ let laserOffTimer = null;
 let displayedAzimuth = 0;
 let displayedAltitude = 0;
 
-const STEPS_PER_REVOLUTION = 4096;
+const STEPS_PER_REVOLUTION = 2048;
 
 function getConfig() {
   return {
@@ -172,6 +172,13 @@ function sendCmd(cmd) {
   logSys(`Sent to ${topic}: ${payload}`);
 }
 
+// Automatic targeting run: aims at and fires on every turret and globe in
+// positions.json.  Confirms first, since it fires the laser on its own.
+function handleRun() {
+  if (!confirm('Start the automatic targeting run? The turret will aim and fire at every target. STOP cancels it.')) return;
+  sendCmd('RUN');
+}
+
 function sendCmdWithArgs(cmd) {
   const cfg = getConfig();
   const topic = `enme441/${cfg.studentId}/commands`;
@@ -279,7 +286,8 @@ function handleZeroAxis(axis) {
 }
 
 function zeroAzOffset() {
-  logSys('Azimuth offset zeroing is disabled until the MT6701 is wired.');
+  if (!client) return logSys('Connect to the broker before zeroing the azimuth offset.');
+  sendCmdWithArgs({ cmd: 'ZERO_AZ_OFFSET' });
 }
 
 function zeroAltOffset() {
@@ -443,7 +451,7 @@ document.getElementById('customCmd').addEventListener('keydown', (e) => {
 });
 
 document.getElementById('btnFire').addEventListener('pointerdown', () => {
-  window.playFireAnimation();
+  window.playFireAnimation?.();   // never block FIRE if the 3D view failed
   sendCmdWithArgs({ cmd: 'FIRE', seconds: 5 });
 });
 
@@ -461,7 +469,7 @@ document.addEventListener('keydown', (e) => {
   if (!noControlFocused) return;
 
   document.getElementById('btnFire').classList.add('key-active');
-  window.playFireAnimation();
+  window.playFireAnimation?.();   // never block FIRE if the 3D view failed
   sendCmdWithArgs({ cmd: 'FIRE', seconds: 5 });
 });
 
@@ -487,6 +495,7 @@ Object.assign(window, {
   handlePointAt,
   handleZero,
   handleZeroAxis,
+  handleRun,
   zeroAzOffset,
   zeroAltOffset,
   sendCustom,

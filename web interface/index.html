@@ -86,10 +86,10 @@
           <output class="axis-readout-value no-data" id="az-encoder-reading">—</output>
         </div>
         <div class="stage-buttons">
-          <button class="btn-cmd btn-send fine-controls" onclick="handleFineAzimuthJog(-20)" id="btnJogFineLeft" aria-label="Fine move left">←</button>
+          <button class="btn-cmd btn-send fine-controls" onclick="handleFineAzimuthJog(-10)" id="btnJogFineLeft" aria-label="Fine move left">←</button>
           <button class="btn-cmd btn-send stage-control" onclick="handleAzimuthJog(-5)" id="btnJogLeft" aria-label="Turn left">←</button>
           <button class="btn-cmd btn-send stage-control" onclick="handleAzimuthJog(5)" id="btnJogRight" aria-label="Turn right">→</button>
-          <button class="btn-cmd btn-send fine-controls" onclick="handleFineAzimuthJog(20)" id="btnJogFineRight" aria-label="Fine move right">→</button>
+          <button class="btn-cmd btn-send fine-controls" onclick="handleFineAzimuthJog(10)" id="btnJogFineRight" aria-label="Fine move right">→</button>
         </div>
         <button class="btn-cmd btn-send axis-zero" onclick="handleZeroAxis('az')" aria-label="Zero azimuth axis">ZERO AXIS</button>
       </section>
@@ -151,6 +151,7 @@
       <section class="dashboard-actions" aria-label="Laser firing controls">
         <button class="btn-cmd btn-send fire" id="btnFire">FIRE</button>
         <button class="btn-cmd btn-send btn-stop" onclick="sendCmd('STOP')" id="btnStop">STOP</button>
+        <button class="btn-cmd btn-send btn-run" onclick="handleRun()" id="btnRun" aria-label="Start automatic targeting run">RUN</button>
       </section>
     </section>
 

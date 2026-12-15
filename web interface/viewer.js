@@ -157,7 +157,8 @@ function playFireAnimation() {
 
 window.playFireAnimation = playFireAnimation;
 
-import laserModelUrl from './enme_laser.glb?url';
+// Works with Vite and with a plain static server (the '?url' import is Vite-only).
+const laserModelUrl = new URL('./enme_laser.glb', import.meta.url).href;
 
 const modelMaterial = new THREE.MeshStandardMaterial({
   color: 0x7b858a,
