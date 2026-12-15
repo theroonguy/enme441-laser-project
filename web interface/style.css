@@ -719,6 +719,50 @@ button.fine-controls  {
     font-size: 0.65rem;
 }
 
+.calibration-card {
+    display: grid;
+    gap: 0.45rem;
+}
+
+.calibration-card h2 {
+    margin-bottom: 0;
+}
+
+.calibration-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+}
+
+.calibration-label {
+    color: var(--text-muted);
+    font-size: 0.68rem;
+}
+
+.calibration-buttons {
+    display: flex;
+    gap: 0.3rem;
+}
+
+.calibration-buttons button {
+    min-width: 46px;
+    padding: 0.3rem 0.45rem;
+    border: 1px solid var(--border);
+    background: #394943;
+    color: var(--text);
+    font-size: 0.72rem;
+}
+
+.calibration-buttons .calibration-laser-on {
+    background: var(--red);
+    color: white;
+}
+
+.calibration-buttons .calibration-laser-off {
+    background: #41474a;
+}
+
 .custom-cmd input {
     min-width: 0;
     font-size: 0.72rem;

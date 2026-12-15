@@ -300,6 +300,31 @@ function zeroAltOffset() {
   sendCmdWithArgs({ cmd: 'ZERO_ALT_OFFSET' });
 }
 
+function calibrationLaserOn() {
+  if (!client || !deviceOnline) {
+    return logSys('Connect to the ESP32 before using the calibration laser controls.');
+  }
+  sendCmd('LASER_ON');
+}
+
+function calibrationLaserOff() {
+  if (!client || !deviceOnline) {
+    return logSys('Connect to the ESP32 before using the calibration laser controls.');
+  }
+  sendCmd('LASER_OFF');
+}
+
+function handleCalibrationJog(axis, degrees) {
+  if (!deviceOnline) {
+    return logSys('Connect to the ESP32 before using calibration movement controls.');
+  }
+  if (axis === 'az') {
+    handleAzimuthJog(degrees);
+  } else if (axis === 'alt') {
+    handleAltitudeJog(degrees);
+  }
+}
+
 function applyPositionCommand(command, updateLocalPosition) {
   if (deviceOnline) {
     sendCmdWithArgs(command);
@@ -507,6 +532,9 @@ Object.assign(window, {
   handleRun,
   zeroAzOffset,
   zeroAltOffset,
+  calibrationLaserOn,
+  calibrationLaserOff,
+  handleCalibrationJog,
   sendCustom,
 });
 

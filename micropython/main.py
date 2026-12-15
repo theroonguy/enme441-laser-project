@@ -34,7 +34,7 @@ az_adc = ADC(Pin(3)); az_adc.atten(ADC.ATTN_11DB)
 # Raw encoder angles measured when each axis points at its calibrated zero.
 # Replace these with the readings taken when the turret is facing forward.
 AZ_ENCODER_ZERO_RAW = 170
-ALT_ENCODER_ZERO_RAW = 0.0
+ALT_ENCODER_ZERO_RAW = 171
 az_offset = AZ_ENCODER_ZERO_RAW
 alt_offset = ALT_ENCODER_ZERO_RAW
 
@@ -260,9 +260,7 @@ class Turret:
         r, theta_e, z = float(r), float(theta_e), float(z)
         d = theta_e - self.theta_u
 
-        a = math.sqrt(
-            2*(r**2)-2*(r**2)*math.cos(theta_e-self.theta_u)
-        )
+        a = _horizontal_range(r, theta_e, self.theta_u)
         if a < 1.0: return # self target
 
         alpha = math.asin(
@@ -301,7 +299,7 @@ POSITIONS_URL = 'https://mml.umd.edu/enme441/positions.json'
 MY_TEAM = '"Daniel"'        # our key in positions.json (the quotes are part of it)
 TURRET_Z_CM = LASER_HEIGHT_CM   # height to hit on other turrets (no z given)
 SHOOT_TURRETS = True
-SHOOT_GLOBES = False
+SHOOT_GLOBES = True
 AIM_SETTLE_MS = 300         # pause after aiming, before firing
 
 POSITIONS_FILE = 'positions.json'   # copy on the ESP32, used if the download fails
@@ -340,6 +338,13 @@ def _sweep_az(theta_u, theta_e):
     d = math.degrees(theta_e - theta_u) % 360
     return 90 - d / 2
 
+def _horizontal_range(r, theta_e, theta_u):
+    return math.sqrt(2*(r**2)-2*(r**2)*math.cos(theta_e-theta_u))
+
+def _target_elevation(r, theta_e, z, theta_u):
+    distance = _horizontal_range(r, theta_e, theta_u)
+    return math.atan2(z - LASER_HEIGHT_CM, distance)
+
 async def run_targets(turret):
     def say(msg):
         print('RUN:', msg)
@@ -366,15 +371,24 @@ async def run_targets(turret):
             if name != MY_TEAM:
                 targets.append((name, float(p['r']), float(p['theta']), TURRET_Z_CM))
     if SHOOT_GLOBES:
+        below_level_globes = []
         for i, g in enumerate(data.get('globes', [])):
-            targets.append(('globe %d' % (i + 1), float(g['r']), float(g['theta']), float(g['z'])))
+            label = 'globe %d' % (i + 1)
+            r, theta, z = float(g['r']), float(g['theta']), float(g['z'])
+            if _target_elevation(r, theta, z, turret.theta_u) < 0:
+                below_level_globes.append(label)
+            else:
+                targets.append((label, r, theta, z))
+        if below_level_globes:
+            say('skipping globes below laser level: %s' % ', '.join(below_level_globes))
 
-    # Turrets first, swept left to right; then globes, swept back right to
-    # left, so the turret never doubles back within either pass.
+    # Turrets stay level and sweep left to right; globes then rise by target
+    # elevation so changing range does not make their altitude order reverse.
     def order(t):
-        az = _sweep_az(turret.theta_u, t[2])
-        is_globe = t[0].startswith('globe ')
-        return (1, -az) if is_globe else (0, az)
+        if t[0].startswith('globe '):
+            elevation = _target_elevation(t[1], t[2], t[3], turret.theta_u)
+            return (1, elevation)
+        return (0, _sweep_az(turret.theta_u, t[2]))
     targets.sort(key=order)
 
     try:

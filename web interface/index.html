@@ -121,10 +121,34 @@
         <div class="fine-controls">
           <button class="btn-cmd btn-send jog-zero" onclick="handleZero()">GOTO ZERO BOTH</button>
         </div>
+      </section>
+      <section class="control-card calibration-card">
+        <h2>Calibration</h2>
+        <div class="calibration-row">
+          <span class="calibration-label">Laser (steady)</span>
+          <div class="calibration-buttons">
+            <button class="calibration-laser-on" onclick="calibrationLaserOn()" aria-label="Turn calibration laser on continuously">ON</button>
+            <button class="calibration-laser-off" onclick="calibrationLaserOff()" aria-label="Turn calibration laser off">OFF</button>
+          </div>
+        </div>
+        <div class="calibration-row">
+          <span class="calibration-label">Azimuth (1°)</span>
+          <div class="calibration-buttons">
+            <button onclick="handleCalibrationJog('az', -1)" aria-label="Turn azimuth left 1 degree">−1°</button>
+            <button onclick="handleCalibrationJog('az', 1)" aria-label="Turn azimuth right 1 degree">+1°</button>
+          </div>
+        </div>
+        <div class="calibration-row">
+          <span class="calibration-label">Altitude (1°)</span>
+          <div class="calibration-buttons">
+            <button onclick="handleCalibrationJog('alt', -1)" aria-label="Aim altitude down 1 degree">−1°</button>
+            <button onclick="handleCalibrationJog('alt', 1)" aria-label="Aim altitude up 1 degree">+1°</button>
+          </div>
+        </div>
         <div class="offset-controls" aria-label="Encoder offset zeroing">
-          <span>Offset:</span>
-          <button class="offset-action" onclick="zeroAzOffset()" aria-label="Zero azimuth encoder offset">AZ</button>
-          <button class="offset-action" onclick="zeroAltOffset()" aria-label="Zero altitude encoder offset">ALT</button>
+          <span>Set offset:</span>
+          <button class="offset-action" onclick="zeroAzOffset()" aria-label="Set azimuth encoder offset to current position">AZ</button>
+          <button class="offset-action" onclick="zeroAltOffset()" aria-label="Set altitude encoder offset to current position">ALT</button>
         </div>
       </section>
       <section class="control-card positioning-card">
@@ -156,17 +180,6 @@
     </section>
 
     <aside class="telemetry-rail" aria-label="Telemetry and message log">
-      <section class="panel log-panel">
-        <div class="panel-heading">
-          <h2>Message log</h2>
-          <button class="btn-clear" onclick="document.getElementById('log').innerHTML=''">Clear</button>
-        </div>
-        <div class="log" id="log"></div>
-        <div class="custom-cmd command-composer">
-          <input id="customCmd" type="text" aria-label="Command JSON" placeholder="Enter JSON command">
-          <button class="btn-cmd btn-send" onclick="sendCustom()" id="btnSendCustom" disabled>Send</button>
-        </div>
-      </section>
       <section class="panel sensor-panel">
         <h2>Sensor data</h2>
         <div class="sensor-grid" id="sensorGrid">
@@ -180,6 +193,18 @@
           </div>
         </div>
       </section>
+      <section class="panel log-panel">
+        <div class="panel-heading">
+          <h2>Message log</h2>
+          <button class="btn-clear" onclick="document.getElementById('log').innerHTML=''">Clear</button>
+        </div>
+        <div class="log" id="log"></div>
+        <div class="custom-cmd command-composer">
+          <input id="customCmd" type="text" aria-label="Command JSON" placeholder="Enter JSON command">
+          <button class="btn-cmd btn-send" onclick="sendCustom()" id="btnSendCustom" disabled>Send</button>
+        </div>
+      </section>
+      
     </aside>
   </main>
 
