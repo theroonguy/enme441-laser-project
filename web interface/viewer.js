@@ -20,7 +20,7 @@ const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerH
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.85;
+renderer.toneMappingExposure = 0.95;
 const pmremGenerator = new THREE.PMREMGenerator(renderer);
 scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
 
@@ -93,6 +93,8 @@ let modelFloorY = 0;
 let floorGrid = null;
 let runViewActive = false;
 let closeCameraState = null;
+let turretCameraAttached = false;
+let turretCameraState = null;
 let hoveredTargetLabel = null;
 let currentTargets = [];
 let currentOrigin = { r: 0, theta: 0 };
@@ -152,6 +154,39 @@ window.setModelPosition = (azimuth, altitude) => {
   modelAzimuth = azimuth;
   modelAltitude = altitude;
 };
+
+window.setTurretCameraAttached = (attached) => {
+  const shouldAttach = Boolean(attached);
+  if (shouldAttach === turretCameraAttached) return;
+
+  turretCameraAttached = shouldAttach;
+  if (shouldAttach) {
+    if (!turretPart) return; // Attachment will be initialized after the model loads.
+    turretCameraState = captureCameraState();
+    controls.enabled = false;
+  } else {
+    controls.enabled = true;
+    if (turretCameraState) {
+      camera.position.copy(turretCameraState.position);
+      controls.target.copy(turretCameraState.target);
+      camera.far = turretCameraState.far;
+      camera.updateProjectionMatrix();
+      controls.update();
+    }
+    turretCameraState = null;
+  }
+};
+
+function updateTurretCamera() {
+  if (!turretCameraAttached || !turretPart) return;
+
+  turretPart.updateWorldMatrix(true, false);
+  // Local -Z is behind the turret; the camera looks forward along local +Z.
+  camera.position.copy(turretPart.localToWorld(new THREE.Vector3(0, 1.5, -4.5)));
+  const lookTarget = turretPart.localToWorld(new THREE.Vector3(0, 0.18, 1));
+  camera.up.set(0, 1, 0);
+  camera.lookAt(lookTarget);
+}
 
 function updateLaserBeamLength() {
   if (!laserLight || !laserPart || laserBeamBaseZ === null) return;
@@ -280,7 +315,7 @@ function frameRunView() {
   const verticalHalfFov = THREE.MathUtils.degToRad(camera.fov / 2);
   const horizontalHalfFov = Math.atan(Math.tan(verticalHalfFov) * camera.aspect);
   const limitingHalfFov = Math.min(verticalHalfFov, horizontalHalfFov);
-  const distance = sphere.radius / Math.sin(limitingHalfFov) * 1.05;
+  const distance = sphere.radius / 1.5 / Math.sin(limitingHalfFov) * 1.05;
 
   controls.target.copy(sphere.center);
   camera.position.copy(sphere.center).addScaledVector(direction, distance);
@@ -387,7 +422,8 @@ function rebuildTargetMarkers() {
 
   if (floorGrid) {
     const gridScale = Math.max(1, farthestMarker / (modelSize * 2) * 1.15);
-    floorGrid.scale.setScalar(runViewActive ? gridScale : 1);
+    floorGrid.scale.setScalar(runViewActive ? gridScale : 2);
+    floorGrid.position.z = 1.52;
   }
   updateLaserBeamLength();
   targetGroup.visible = true;
@@ -410,7 +446,9 @@ window.setRunView = (active) => {
   if (runViewActive) {
     closeCameraState = captureCameraState();
     rebuildTargetMarkers();
+    turretCameraAttached = true;
   } else {
+    turretCameraAttached = false;
     targetGroup.visible = true;
     if (floorGrid) floorGrid.scale.setScalar(1);
     if (closeCameraState) {
@@ -520,6 +558,10 @@ new GLTFLoader().load(laserModelUrl, (gltf) => {
   controls.target.copy(center);
   controls.update();
   centerCameraOnMeshes(framingMeshes);
+  if (turretCameraAttached) {
+    turretCameraState = captureCameraState();
+    controls.enabled = false;
+  }
   if (runViewActive) closeCameraState = captureCameraState();
   rebuildTargetMarkers();
 });
@@ -533,7 +575,8 @@ function animate() {
   if (mixer) mixer.update(delta);
   updateModelPosition(delta);
 
-  controls.update();
+  if (turretCameraAttached) updateTurretCamera();
+  else controls.update();
   composer.render();
 }
 
