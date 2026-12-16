@@ -1056,8 +1056,10 @@ button.fire {
         grid-row: 1;
     }
 
-    .dashboard-actions:hover {
+    .dashboard-actions:hover,
+    .dashboard-actions:focus-within {
         scale: 1;
+        transform: translateX(-50%);
         border-top-width: 2px;
     }
 
@@ -1070,12 +1072,12 @@ button.fire {
     }
 
     .dashboard-actions .btn-run {
-        grid-column: 1;
+        grid-column: 3;
         justify-self: center;
     }
 
     .dashboard-actions .btn-stop {
-        grid-column: 3;
+        grid-column: 1;
         justify-self: center;
     }
 
