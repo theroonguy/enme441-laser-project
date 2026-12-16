@@ -1050,6 +1050,7 @@ button.fire {
         border-radius: 1.25rem;
         transform: translateX(-50%);
         transition: none;
+        width: max(20rem, 90vw);
     }
 
     .dashboard-actions > button {
@@ -1082,8 +1083,8 @@ button.fire {
     }
 
     .dashboard-actions .dashboard-btn {
-        width: clamp(52px, min(16vw, 12vh), 72px);
-        height: clamp(38px, min(10vw, 11vh), 46px);
+        width: clamp(52px, min(25vw, 12vh), 202px);
+        height: clamp(30px, min(7vw, 8vh), 40px);
         padding: 0 0 0.2rem;
         font-size: clamp(0.65rem, 3vw, 0.8rem);
         border-bottom-width: 5px;
