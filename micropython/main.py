@@ -108,6 +108,8 @@ class Turret:
 
         self.firing = False
         self.run_active = False
+        self.hacking_mode = False
+        self.active_team = ""
         self.message = ''
         self._tasks = []              # moves and shots in flight, for STOP
         self.notify = None              # set by Comms; call to push telemetry
@@ -133,6 +135,13 @@ class Turret:
     def laser_off(self):
         self.laser.value(0)
 
+    def set_hacking_mode(self, enabled):
+        """Store the requested mode; mode behavior is intentionally unimplemented."""
+        self.hacking_mode = bool(enabled)
+
+        if not self.hacking_mode:
+            self.active_team = ""
+    
     async def fire(self, seconds=None):
         seconds = FIRE_SECONDS if seconds is None else float(seconds)
         half_ms = 500 // FIRE_HZ
@@ -287,6 +296,8 @@ class Turret:
             'laser': bool(self.laser.value()),
             'firing': self.firing,
             'run_active': self.run_active,
+            'hacking_mode': self.hacking_mode,
+            'active_team': self.active_team,
             'in_progress': self.az._lock.locked() or self.alt._lock.locked() or self.firing,
             'pending_message': self.message,
             'uptime': time.ticks_ms(),
@@ -435,6 +446,45 @@ async def run_targets(turret):
 # END AUTOMATIC TARGETING RUN
 # =============================================================================
 
+def _get_team_name_from_id(id_name):
+    """Return team name for a given MQTT ID, or None if not found."""
+    try:
+        with open('ids.json') as f:
+            id_data = json.load(f)
+
+        for team in id_data.get('teams', []):
+            if team.get('mqtt_id') == id_name:
+                team_name = team.get('team_name')
+                if team_name == "":
+                    return None
+                return team_name
+        return None
+    except Exception as e:
+        print('Error reading ids.json:', e)
+        return None
+
+def _get_coords_from_id(id_name):
+    """Return (r, theta, z) for a team name, or None if not found."""
+    try:
+        with open(POSITIONS_FILE) as f:
+            position_data = json.load(f)
+
+        team_name = _get_team_name_from_id(id_name)
+
+        if team_name is None:
+            return None
+
+        turrets = position_data.get('turrets', {})
+        team = turrets.get(team_name)
+        if team is None:
+            return None
+        r = float(team['r'])
+        theta = float(team['theta'])
+        z = TURRET_Z_CM
+        return (r, theta, z)
+    except Exception as e:
+        print('Error reading positions.json:', e)
+        return None
 
 class Comms:
     """HiveMQ <-> Turret."""
@@ -458,6 +508,8 @@ class Comms:
             'STOP': lambda d: self.turret.stop(),
             'LASER_ON': lambda d: self.turret.laser_on(),
             'LASER_OFF': lambda d: self.turret.laser_off(),
+            'HACKING_ON': lambda d: self.turret.set_hacking_mode(True),
+            'HACKING_OFF': lambda d: self.turret.set_hacking_mode(False),
             'STATUS': lambda d: self.publish_telemetry(),
             'RUN': lambda d: self.turret.spawn(run_targets(self.turret)),
             'POINT_AT': lambda d: self.turret.spawn(self.turret.point_at(d.get('r'), d.get('theta_e'), d.get('z'))),
@@ -487,8 +539,6 @@ class Comms:
         self.client.connect()
         self.client.subscribe(config.TOPIC_COMMANDS)
 
-        # asyncio.create_task(self.connect_to_others())
-
         self.client.publish(
             config.TOPIC_STATUS, 
             b'online', 
@@ -501,9 +551,10 @@ class Comms:
 
     async def connect_to_others(self):
         for name in parse_names():
-                print(f"Hacking into {name}'s comms...")
-                hacked_comms[name] = 0
-                self.client.subscribe(f'enme441/{name}/commands')
+            print(f"Hacking into {name}'s comms...")
+            hacked_comms[name] = 0
+            self.client.subscribe(f'enme441/{name}/commands')
+            self.client.subscribe(f'enme441/{name}/sensor')
 
     # --- incoming ------------------------------------------------------------
 
@@ -516,11 +567,15 @@ class Comms:
         if name != config.TERPMAIL_USERNAME:
             hacked_comms[name] = hacked_comms.get(name, 0) + 1
             print(f"Messages from {name}: {hacked_comms[name]}")
+            self._process_other_comms(name, msg)
             return
 
         try:
             data = json.loads(msg)
             handler = self.dispatch.get(data.get('cmd', ''))
+
+            if data.get('cmd') == 'HACKING_ON':
+                asyncio.create_task(self.connect_to_others())
 
             if handler:
                 handler(data)
@@ -530,6 +585,41 @@ class Comms:
                 print(f'Unknown command: {data.get("cmd", "")}')
         except Exception as e:
             print('Error parsing message:', e)
+
+    def _process_other_comms(self, id, data):
+        """Handle commands from other teams."""
+        print(f"Processing command from {id}: {data}")
+
+        if not self.turret.hacking_mode:
+            print("Hacking mode is off. Ignoring command.")
+            return
+
+        laser_requested = False
+        if isinstance(data, bytes):
+            try:
+                data = data.decode().strip()
+            except Exception:
+                data = ''
+
+        if isinstance(data, str):
+            command = data.strip()
+            if command in ('FIRE', 'LASER_ON'):
+                laser_requested = True
+            else:
+                try:
+                    data = json.loads(command)
+                except Exception:
+                    data = {}
+
+        if isinstance(data, dict):
+            sensor_value = data.get('laser')
+            laser_requested = laser_requested or sensor_value is True or sensor_value == 1 or sensor_value in ('1', 'true', 'on')
+
+        if laser_requested:
+            [r, theta, z] = _get_coords_from_id(id) or (None, None, None)
+            self.turret.spawn(self.turret.point_at(r, theta, z))
+            self.turret.active_team = _get_team_name_from_id(id)
+            print(f"Laser requested by {id}. pointing at team {self.turret.active_team} at coordinates (r={r}, theta={theta}, z={z})")
 
     async def _rx_loop(self):
         """Poll the broker forever with auto-reconnect and keepalive."""
@@ -602,10 +692,78 @@ def parse_names():
     try:
         with open('ids.json', 'r') as f:
             data = json.load(f)
-            return data.get('ids', [])
+        teams = data.get('teams')
+        if isinstance(teams, list):
+            names = []
+            for team in teams:
+                if not isinstance(team, dict):
+                    continue
+                mqtt_id = team.get('mqtt_id')
+                if (isinstance(mqtt_id, str) and mqtt_id and
+                        mqtt_id != config.TERPMAIL_USERNAME and mqtt_id not in names):
+                    names.append(mqtt_id)
+            return names
+        ids = data.get('ids', [])
+        return ids if isinstance(ids, list) else []
     except Exception as e:
         print('Error reading ids.json:', e)
         return []
+
+def load_team_mapping(position_data):
+    """Return only unique MQTT IDs mapped to exact keys in positions.json."""
+    try:
+        with open('ids.json', 'r') as f:
+            data = json.load(f)
+    except Exception as e:
+        print('Error reading team mappings:', e)
+        return {}
+
+    if not isinstance(data, dict):
+        print('Invalid team mapping file.')
+        return {}
+
+    teams = data.get('teams')
+    positions = position_data.get('turrets')
+    if not isinstance(teams, list) or not isinstance(positions, dict):
+        print('Invalid team mapping or positions data.')
+        return {}
+
+    id_counts = {}
+    team_counts = {}
+    for team in teams:
+        if not isinstance(team, dict):
+            continue
+        mqtt_id = team.get('mqtt_id')
+        team_name = team.get('team_name')
+        if isinstance(mqtt_id, str) and mqtt_id:
+            id_counts[mqtt_id] = id_counts.get(mqtt_id, 0) + 1
+        if isinstance(team_name, str) and team_name:
+            team_counts[team_name] = team_counts.get(team_name, 0) + 1
+
+    mapping = {}
+    for team in teams:
+        if not isinstance(team, dict):
+            continue
+        mqtt_id = team.get('mqtt_id')
+        team_name = team.get('team_name')
+        if not isinstance(mqtt_id, str) or not mqtt_id:
+            print('Skipping mapping without a valid mqtt_id.')
+            continue
+        if id_counts.get(mqtt_id) != 1:
+            print('Skipping duplicate MQTT ID:', mqtt_id)
+            continue
+        if not isinstance(team_name, str) or not team_name:
+            print('No team name mapped for:', mqtt_id)
+            continue
+        if team_counts.get(team_name) != 1:
+            print('Skipping duplicate team name:', team_name)
+            continue
+        if team_name not in positions:
+            print('Team name not found in positions.json:', team_name)
+            continue
+        mapping[mqtt_id] = team_name
+
+    return mapping
 
 hacked_comms = {}
 

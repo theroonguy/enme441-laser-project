@@ -112,6 +112,9 @@ function doConnect() {
         }
 
         updateSensor('uptime', data.uptime);
+        if (typeof data.hacking_mode === 'boolean') {
+          setHackingModeVisual(data.hacking_mode);
+        }
         if (typeof data.run_active === 'boolean') {
           window.setRunView?.(data.run_active);
         }
@@ -346,6 +349,28 @@ function toggleCalibrationLaser() {
   sendCmd(laserIsOn ? 'LASER_OFF' : 'LASER_ON');
 }
 
+function toggleHackingMode() {
+  if (!client || !deviceOnline) {
+    return logSys('Connect to the ESP32 before changing hacking mode.');
+  }
+
+  const enabled = document.getElementById('hackingModeToggle')
+    .getAttribute('aria-pressed') !== 'true';
+  sendCmd(enabled ? 'HACKING_ON' : 'HACKING_OFF');
+  setHackingModeVisual(enabled);
+}
+
+function setHackingModeVisual(enabled) {
+  const toggle = document.getElementById('hackingModeToggle');
+  if (!toggle) return;
+
+  toggle.classList.toggle('is-on', enabled);
+  toggle.classList.toggle('is-off', !enabled);
+  toggle.setAttribute('aria-pressed', String(enabled));
+  toggle.setAttribute('aria-label', `Turn hacking mode ${enabled ? 'off' : 'on'}`);
+  toggle.textContent = enabled ? 'ON' : 'OFF';
+}
+
 function handleCalibrationJog(axis, degrees) {
   if (!deviceOnline) {
     return logSys('Connect to the ESP32 before using calibration movement controls.');
@@ -454,6 +479,8 @@ function stopWatchdog() {
 
 function setControls(enabled) {
   document.getElementById('btnSendCustom').disabled = !enabled;
+  const hackingToggle = document.getElementById('hackingModeToggle');
+  if (hackingToggle) hackingToggle.disabled = !enabled;
 }
 
 function updateSensor(key, value) {
@@ -566,6 +593,7 @@ Object.assign(window, {
   zeroAzOffset,
   zeroAltOffset,
   toggleCalibrationLaser,
+  toggleHackingMode,
   handleCalibrationJog,
   sendCustom,
 });
