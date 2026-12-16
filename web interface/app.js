@@ -15,6 +15,8 @@ let laserOffTimer = null;
 let displayedAzimuth = 0;
 let displayedAltitude = 0;
 
+let running = false;
+
 const STEPS_PER_REVOLUTION = 2048;
 
 function getConfig() {
@@ -201,6 +203,7 @@ function sendCmd(cmd) {
 function handleRun() {
   if (!confirm('Start the automatic targeting run? The turret will aim and fire at every target. STOP cancels it.')) return;
   sendCmd('RUN');
+  running = true;
 }
 
 function sendCmdWithArgs(cmd) {
@@ -225,6 +228,7 @@ function updateLaserVisual(command) {
     setLaserVisual(true);
   } else if (commandName === 'LASER_OFF' || commandName === 'STOP') {
     setLaserVisual(false);
+    running = false;
   }
 }
 
@@ -235,6 +239,7 @@ function setLaserVisual(visible, durationSeconds = null) {
   }
 
   const laserIsOn = Boolean(visible);
+
   window.setLaserVisible(visible);
   const toggle = document.getElementById('calibrationLaserToggle');
   toggle.classList.toggle('is-on', laserIsOn);
@@ -245,6 +250,16 @@ function setLaserVisual(visible, durationSeconds = null) {
     laserIsOn ? 'Turn calibration laser off' : 'Turn calibration laser on continuously',
   );
   toggle.textContent = laserIsOn ? 'ON' : 'OFF';
+
+  const fireButton = document.getElementById('btnFire');
+  fireButton.classList.toggle('firing', laserIsOn);
+  fireButton.classList.toggle('not-firing', !laserIsOn);
+  fireButton.setAttribute('aria-pressed', String(laserIsOn));
+  fireButton.setAttribute('aria-label', laserIsOn ? 'Stop firing' : 'Fire for 5 seconds');
+
+  const runButton = document.getElementById('btnRun');
+  runButton.classList.toggle('running', running);
+  runButton.textContent = running ? 'RUNNING' : 'RUN';
 
   if (visible && durationSeconds !== null) {
     laserOffTimer = setTimeout(() => {
@@ -265,14 +280,6 @@ function handleAltitudeJog(degrees) {
   applyPositionCommand(
     { cmd: 'JOG', axis: 'alt', deg: degrees },
     () => { displayedAltitude = normalizeAngle(displayedAltitude + degrees); },
-  );
-}
-
-function handleFineAzimuthJog(steps) {
-  const degrees = steps * 360 / STEPS_PER_REVOLUTION;
-  applyPositionCommand(
-    { cmd: 'STEP', axis: 'az', steps },
-    () => { displayedAzimuth = normalizeAngle(displayedAzimuth + degrees); },
   );
 }
 
@@ -551,7 +558,6 @@ Object.assign(window, {
   sendCmdWithArgs,
   handleAzimuthJog,
   handleAltitudeJog,
-  handleFineAzimuthJog,
   handleGoto,
   handlePointAt,
   handleZero,

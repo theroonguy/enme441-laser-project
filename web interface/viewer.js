@@ -358,7 +358,7 @@ function rebuildTargetMarkers() {
     const color = isGlobe ? '#63d9ff' : '#ff765e';
     const height = isGlobe && Number.isFinite(target.z)
       ? target.z * CM_TO_METERS
-      : 0;
+      : markerSize;
     const y = modelFloorY + height + markerSize;
 
     const marker = new THREE.Mesh(

@@ -124,12 +124,7 @@ h1 {
     border-radius: 10px;
 }
 
-.btn-stop {
-    width: 100px;
-    height: 50px;
-    border: 2px solid #d32f2f;
-    border-radius: 30px;
-}
+
 
 /* ── Connection panel ── */
 .panel {
@@ -358,7 +353,8 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 }
 
 
-button.fire {
+button.fire,
+button.not-firing {
     width: 150px;
     height: 150px;
     font-size: 1.5rem;
@@ -379,11 +375,13 @@ button.fire:hover {
 }
 
 button.fire:active,
-button.fire.key-active {
-    animation: shake 0.5s;
+button.fire.key-active,
+button.fire.firing {
+    animation: shake 0.5s infinite;
     background-color: #ddbbbb;
     color: #000;
     border: 2px solid #3f3d3d;
+    box-shadow: 0 0 6px #b92f2f, 0 0 12px #e59c71, 0 0 36px #ddbbbb;
 }
 
 @keyframes shake {
@@ -614,11 +612,19 @@ body {
     text-transform: uppercase;
 }
 
+.control-card-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
 .axis-readout {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
     margin: 0.35rem 0 0.55rem;
+    margin-top: 0;
     padding: 0.3rem 0.5rem;
     background: #1b2021;
     border-radius: 6px;
@@ -696,7 +702,7 @@ button.fine-controls  {
 
 .axis-zero {
     display: block;
-    margin: 0.45rem auto 0;
+    /* margin: 0.45rem auto 0; */
     padding: 0.35rem 0.75rem;
     background: #526d5b;
 }
@@ -711,13 +717,6 @@ button.fine-controls  {
     font-size: 0.65rem;
 }
 
-.offset-controls .offset-action {
-    padding: 0.15rem 0.4rem;
-    border: 1px solid var(--border);
-    background: transparent;
-    color: var(--text-muted);
-    font-size: 0.65rem;
-}
 
 .calibration-card {
     display: grid;
@@ -746,7 +745,7 @@ button.fine-controls  {
 }
 
 .calibration-buttons button {
-    min-width: 46px;
+    min-width: 36px;
     padding: 0.3rem 0.45rem;
     border: 1px solid var(--border);
     background: #394943;
@@ -761,6 +760,15 @@ button.fine-controls  {
 .calibration-buttons .calibration-laser-toggle.is-on {
     background: var(--red);
     color: white;
+}
+
+button.offset-action {
+    padding: 0.15rem 0.4rem;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 0.65rem;
+    width: 4rem;
 }
 
 .custom-cmd input {
@@ -803,18 +811,65 @@ button.fire {
     border-radius: 50%;
     border-width: 3px;
     border-bottom-width: 12px;
-    font-size: 1.05rem;
-}
+    font-size: 1.5rem;
+    }
 
 .btn-stop {
-    grid-column: 1;
-    grid-row: 1;
     justify-self: end;
-    width: 78px;
-    height: 40px;
     border: 1px solid #8e4949;
+    border-bottom: 8px solid #8e4949;
     background: #492d2e;
-    color: #eadbdb;
+}
+
+.btn-stop:hover {
+    background: #3e1f20;
+    border-bottom: 4px solid #8e4949;
+}
+
+.btn-run {
+    width: 100px;
+    height: 50px;
+    border: 2px solid #2e7d32;
+    border-bottom: 8px solid #2e7d32;
+    background: #1b3e1b;
+}
+
+.btn-run:hover {
+    background: #0e3411;
+    border-bottom: 4px solid #2e7d32;
+}
+
+.btn-run.running {
+    background: #36cc3d;
+    border: 2px solid #b9f1bc;
+    border-bottom: 2px solid #8cc490;
+    color: white;
+    animation: runPulse 1.5s infinite;
+    box-shadow: 0 0 8px #36cc3d, 0 0 16px #36cc3d, 0 0 24px #36cc3d;
+}
+
+@keyframes runPulse {
+    0% { background: #36cc3d; }
+    40% { background: #36cc3d; }
+    50% { background: #2e7d32; }
+    90% { background: #2e7d32; }
+    100% { background: #36cc3d; }
+}
+
+
+.dashboard-btn {
+    width: 150px;
+    height: 40px;
+    border-radius: 30px;
+    font-size: 1.2rem;
+    padding-bottom: 20px;
+    transition: all 0.2s ease-in-out;
+    padding-top: 0.4rem;
+    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.4);
+}
+
+.dashboard-btn:hover {
+    padding-top: 0.5rem;
 }
 
 .telemetry-rail {
@@ -1049,10 +1104,4 @@ button.fire {
         height: clamp(180px, 30vh, 240px);
         min-height: 180px;
     }
-}
-.btn-run {
-    width: 100px;
-    height: 50px;
-    border: 2px solid #2e7d32;
-    border-radius: 30px;
 }
